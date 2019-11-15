@@ -11,6 +11,9 @@
 #include <linux/kref.h>
 #include <linux/ns_common.h>
 
+/* MAX_PID_NS_LEVEL is needed for limiting size of 'struct pid' */
+#define MAX_PID_NS_LEVEL 32
+
 struct pidmap {
        atomic_t nr_free;
        void *page;
