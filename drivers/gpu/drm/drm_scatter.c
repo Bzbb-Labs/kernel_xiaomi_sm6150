@@ -33,6 +33,7 @@
 
 #include <linux/vmalloc.h>
 #include <linux/slab.h>
+#include <linux/numa.h>
 #include <drm/drmP.h>
 #include "drm_legacy.h"
 
@@ -41,7 +42,9 @@
 static inline void *drm_vmalloc_dma(unsigned long size)
 {
 #if defined(__powerpc__) && defined(CONFIG_NOT_COHERENT_CACHE)
-	return __vmalloc(size, GFP_KERNEL, pgprot_noncached_wc(PAGE_KERNEL));
+	return __vmalloc_node_range(size, 1, VMALLOC_START, VMALLOC_END,
+			GFP_KERNEL, pgprot_noncached_wc(PAGE_KERNEL), 0,
+			NUMA_NO_NODE, __builtin_return_address(0));
 #else
 	return vmalloc_32(size);
 #endif
