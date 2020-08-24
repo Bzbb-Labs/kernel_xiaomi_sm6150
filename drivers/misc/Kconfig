@@ -622,6 +622,12 @@ config TI_DRV8846
 	  Motor Driver. The MISC peripheral holds the pwm and the
 	  driver provides an API to drive stepper motor.
 
+config SIMTRAY_STATUS
+	tristate "Xiaomi SIM tray status"
+	depends on OF_GPIO
+	help
+	  Read the SIM tray detect GPIO through the status sysfs attribute.
+
 config LDO_WL2866D
 	bool  "multi ldo wl2866d"
 	---help---
