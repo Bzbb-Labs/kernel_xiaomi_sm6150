@@ -1,0 +1,28 @@
+config TOUCHSCREEN_GOODIX_BRL
+	bool "Goodix GT9897T SPI touchscreen on Xiaomi courbet"
+	depends on MACH_XIAOMI_COURBET && SPI_MASTER
+	depends on DRM_MSM=y && TOUCHSCREEN_XIAOMI_TOUCHFEATURE=y
+	depends on !TOUCHSCREEN_GOODIX_GTX9896_I2C && !NEW_TOUCH_GAMEMODE
+	select FW_LOADER
+
+config TOUCHSCREEN_GOODIX_TS_TOOLS
+	tristate "Goodix debug tools support"
+	default n
+	depends on TOUCHSCREEN_GOODIX_BRL
+	help
+	  Say Y here to enable debug tools
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here.
+
+config TOUCHSCREEN_GOODIX_TS_GESTURE
+	tristate "Goodix gesture support"
+	default n
+	depends on TOUCHSCREEN_GOODIX_BRL
+	help
+	  Say Y to enable gesture
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here.
