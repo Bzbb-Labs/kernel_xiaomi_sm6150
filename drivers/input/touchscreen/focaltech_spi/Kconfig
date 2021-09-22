@@ -1,0 +1,6 @@
+config TOUCHSCREEN_FTS_K9A
+	bool "FocalTech FT3658U SPI touchscreen on Xiaomi courbet"
+	depends on MACH_XIAOMI_COURBET && SPI_MASTER
+	depends on DRM_MSM=y && TOUCHSCREEN_XIAOMI_TOUCHFEATURE=y
+	depends on !TOUCHSCREEN_FTS && !TOUCHSCREEN_FTS_K6 && !NEW_TOUCH_GAMEMODE
+	select FW_LOADER
