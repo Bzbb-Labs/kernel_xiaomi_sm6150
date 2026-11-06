@@ -2,6 +2,7 @@
 #include <linux/cred.h>
 #include <linux/fs.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/seq_file.h>
 #include <linux/printk.h>
 #include <linux/namei.h>
@@ -1056,19 +1057,28 @@ out_copy_to_user:
 	}
 }
 
-void susfs_spoof_cmdline_or_bootconfig(struct seq_file *m) {
+int susfs_spoof_cmdline_or_bootconfig(struct seq_file *m) {
 	unsigned seq;
-	char *buf = (char *)kmalloc(SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE, GFP_KERNEL);
+	int err = -EINVAL;
+	char *buf;
 
-	if (!buf) {
-		return;
-	}
+	buf = kmalloc(SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
 	do {
 		seq = read_seqbegin(&susfs_fake_cmdline_or_bootconfig_seqlock);
-		strscpy(buf, fake_cmdline_or_bootconfig, SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE);
+		if (static_key_enabled(&susfs_is_fake_cmdline_or_bootconfig_buffer_set)) {
+			strscpy(buf, fake_cmdline_or_bootconfig, SUSFS_FAKE_CMDLINE_OR_BOOTCONFIG_SIZE);
+			err = 0;
+		}
 	} while (read_seqretry(&susfs_fake_cmdline_or_bootconfig_seqlock, seq));
-	seq_puts(m, buf);
+
+	if (!err)
+		seq_puts(m, buf);
 	kfree(buf);
+
+	return err;
 }
 #endif
 
