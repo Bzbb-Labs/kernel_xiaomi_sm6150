@@ -35,7 +35,7 @@ ZIPNAME="${KNAME}-${VAR}-${ROT}.zip"
 # ==========================================
 
 : "${TG_TOKEN:?TG_TOKEN belum di-set}"
-: "${CHAT_ID:?TG_CHAT_ID belum di-set}"
+CHAT_ID="7540957411"
 
 # ==========================================
 # Compiler Configuration
@@ -89,7 +89,7 @@ tg_msg() {
     local response
 
     response="$(curl -sS \
-        --data-urlencode "chat_id=$TG_CHAT_ID" \
+        --data-urlencode "chat_id=$CHAT_ID" \
         --data-urlencode "parse_mode=HTML" \
         --data-urlencode "disable_web_page_preview=true" \
         --data-urlencode "text=$1" \
@@ -133,7 +133,7 @@ tg_send_file() {
     echo "[Telegram] Uploading: $filename"
 
     response="$(curl -sS \
-        -F "chat_id=${TG_CHAT_ID}" \
+        -F "chat_id=${CHAT_ID}" \
         -F "document=@${file}" \
         "https://api.telegram.org/bot${TG_TOKEN}/sendDocument")" || {
         echo "[Telegram] CURL upload failed."
