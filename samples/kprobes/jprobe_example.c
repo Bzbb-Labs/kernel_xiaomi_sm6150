@@ -15,6 +15,7 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/kprobes.h>
+#include <linux/sched/task.h>
 
 /*
  * Jumper probe for _do_fork.
@@ -23,12 +24,11 @@
  */
 
 /* Proxy routine having the same arguments as actual _do_fork() routine */
-static long j_do_fork(unsigned long clone_flags, unsigned long stack_start,
-	      unsigned long stack_size, int __user *parent_tidptr,
-	      int __user *child_tidptr, unsigned long tls)
+static long j_do_fork(struct kernel_clone_args *args)
 {
-	pr_info("jprobe: clone_flags = 0x%lx, stack_start = 0x%lx "
-		"stack_size = 0x%lx\n", clone_flags, stack_start, stack_size);
+	pr_info("jprobe: clone_flags = 0x%llx, stack_start = 0x%lx "
+		"stack_size = 0x%lx\n", (unsigned long long)args->flags,
+		args->stack, args->stack_size);
 
 	/* Always end with a call to jprobe_return(). */
 	jprobe_return();
