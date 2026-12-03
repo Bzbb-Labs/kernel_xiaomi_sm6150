@@ -28,7 +28,7 @@
 #include <linux/regulator/consumer.h>
 #endif
 #ifdef CONFIG_DRM
-#include <drm/drm_notifier.h>
+#include <linux/msm_drm_notify.h>
 #include <linux/notifier.h>
 #include <linux/fb.h>
 #endif
@@ -472,7 +472,7 @@ struct goodix_ts_core {
 
 	struct notifier_block ts_notifier;
 #ifdef CONFIG_DRM
-	struct notifier_block fb_notifier;
+	struct notifier_block msm_drm_notifier;
 #endif
 	struct notifier_block charger_notifier;
 	struct workqueue_struct *event_wq;
@@ -597,10 +597,10 @@ static struct goodix_ext_attribute ext_attr_##_name = \
 
 /* #define CONFIG_GOODIX_DEBUG */
 /* log macro */
-#define ts_info(fmt, arg...)	pr_info("[GTP-INF][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
-#define	ts_err(fmt, arg...)		pr_err("[GTP-ERR][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
+#define ts_info(fmt, arg...)	((void)0)
+#define	ts_err(fmt, arg...)		((void)0)
 #ifdef CONFIG_GOODIX_DEBUG
-#define ts_debug(fmt, arg...)	pr_info("[GTP-DBG][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
+#define ts_debug(fmt, arg...)	((void)0)
 #else
 #define ts_debug(fmt, arg...)	do {} while (0)
 #endif
