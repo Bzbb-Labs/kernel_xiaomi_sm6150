@@ -1501,10 +1501,12 @@ static int verify_psy_register(struct ds28e16_data *ds)
 }
 
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 static void verify_psy_unregister(struct ds28e16_data *ds)
 {
 	power_supply_unregister(ds->verify_psy);
 }
+#endif
 
 // parse dts
 static int ds28e16_parse_dt(struct device *dev,
@@ -1993,6 +1995,20 @@ static void authentic_work(struct work_struct *work)
 	}
 }
 #endif
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+static void ds28e16_cancel_work(void *arg)
+{
+	struct ds28e16_data *data = arg;
+
+#ifdef CONFIG_K6_CHARGE
+	cancel_delayed_work_sync(&data->battery_verify_work);
+#else
+	cancel_delayed_work_sync(&data->authentic_work);
+#endif
+}
+#endif
+
 static int ds28e16_probe(struct platform_device *pdev)
 {
 	int retval = 0;
@@ -2037,7 +2053,9 @@ static int ds28e16_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, ds28e16_data);
 #ifdef CONFIG_K6_CHARGE
 	INIT_DELAYED_WORK(&ds28e16_data->battery_verify_work, battery_verify);
-	schedule_delayed_work(&ds28e16_data->battery_verify_work, msecs_to_jiffies(0));
+	if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET))
+		schedule_delayed_work(&ds28e16_data->battery_verify_work,
+				msecs_to_jiffies(0));
 #else
 	INIT_DELAYED_WORK(&ds28e16_data->authentic_work, authentic_work);
 #endif
@@ -2047,6 +2065,14 @@ static int ds28e16_probe(struct platform_device *pdev)
 		ds_err("Failed to verify_psy_register, err:%d\n", retval);
 		goto ds28e16_psy_register_err;
 	}
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* Cancel work before devres unregisters the supply and frees its data. */
+	retval = devm_add_action_or_reset(&pdev->dev, ds28e16_cancel_work,
+			ds28e16_data);
+	if (retval)
+		goto ds28e16_psy_register_err;
+#endif
 
 	retval = sysfs_create_group(&ds28e16_data->dev->kobj, &ds_attr_group);
 	if (retval) {
@@ -2061,6 +2087,9 @@ static int ds28e16_probe(struct platform_device *pdev)
 		schedule_delayed_work(&ds28e16_data->authentic_work,
 				msecs_to_jiffies(0));
 	}
+#elif defined(CONFIG_MACH_XIAOMI_COURBET)
+	schedule_delayed_work(&ds28e16_data->battery_verify_work,
+			msecs_to_jiffies(0));
 #endif
 	return 0;
 
@@ -2069,7 +2098,9 @@ ds28e16_create_group_err:
 ds28e16_psy_register_err:
 dev_set_drvdata(ds28e16_data->dev, NULL);
 ds28e16_parse_dt_err:
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	kfree(ds28e16_data);
+#endif
 	return retval;
 }
 
@@ -2077,8 +2108,12 @@ static int ds28e16_remove(struct platform_device *pdev)
 {
 	struct ds28e16_data *ds28e16_data = platform_get_drvdata(pdev);
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	sysfs_remove_group(&ds28e16_data->dev->kobj, &ds_attr_group);
+#else
 	verify_psy_unregister(ds28e16_data);
 	kfree(ds28e16_data);
+#endif
 	return 0;
 }
 
