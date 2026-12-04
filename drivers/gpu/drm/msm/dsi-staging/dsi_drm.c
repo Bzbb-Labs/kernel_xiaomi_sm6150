@@ -480,8 +480,10 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	if (c_bridge->display->panel->cur_mode->timing.refresh_rate == 120)
 		dsi_display_panel_gamma_mode_change(c_bridge->display, c_bridge->display->panel->cur_mode);
+#endif
 
 	if (c_bridge->dsi_mode.dsi_mode_flags &
 			(DSI_MODE_FLAG_SEAMLESS | DSI_MODE_FLAG_VRR |
@@ -713,8 +715,13 @@ static bool dsi_bridge_mode_fixup(struct drm_bridge *bridge,
 			(!(dsi_mode.dsi_mode_flags & DSI_MODE_FLAG_VRR)) &&
 			(!(dsi_mode.dsi_mode_flags & DSI_MODE_FLAG_POMS)) &&
 			(!(dsi_mode.dsi_mode_flags & DSI_MODE_FLAG_DYN_CLK)) &&
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+			!crtc_state->active_changed &&
+			!display->is_cont_splash_enabled)
+#else
 			(!crtc_state->active_changed ||
 			 display->is_cont_splash_enabled))
+#endif
 			dsi_mode.dsi_mode_flags |= DSI_MODE_FLAG_DMS;
 
 		/* Reject seemless transition when active/connectors changed.*/
@@ -1146,8 +1153,10 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data)
 	for (i = 0; i < count; i++) {
 		struct drm_display_mode *m;
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 		if (modes[i].splash_dms)
 			modes[i].dsi_mode_flags |= DSI_MODE_FLAG_DMS;
+#endif
 
 		memset(&drm_mode, 0x0, sizeof(drm_mode));
 		dsi_convert_to_drm_mode(&modes[i], &drm_mode);
@@ -1166,9 +1175,11 @@ int dsi_connector_get_modes(struct drm_connector *connector, void *data)
 			m->type |= DRM_MODE_TYPE_PREFERRED;
 		drm_mode_probed_add(connector, m);
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 		if (modes[i].splash_dms)
 			drm_set_preferred_mode(
 				connector, m->hdisplay, m->vdisplay);
+#endif
 	}
 
 	rc = dsi_drm_update_edid_name(&edid, display->panel->name);
@@ -1297,6 +1308,10 @@ int dsi_conn_post_kickoff(struct drm_connector *connector,
 			}
 		}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (adj_mode.timing.refresh_rate == 120)
+			dsi_display_panel_gamma_mode_change(display, &adj_mode);
+#endif
 		c_bridge->dsi_mode.dsi_mode_flags &= ~DSI_MODE_FLAG_VRR;
 	}
 

@@ -4906,13 +4906,16 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 				goto error;
 			}
 		}
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 		if ((mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
 				(display->panel->panel_mode == DSI_OP_CMD_MODE)) {
 			atomic_set(&display->clkrate_change_pending, 1);
 		}
+#endif
 		if (priv_info->phy_timing_len) {
 			display_for_each_ctrl(i, display) {
 				ctrl = &display->ctrl[i];
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 				if ((mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
 					(display->panel->panel_mode == DSI_OP_CMD_MODE)) {
 					rc = dsi_phy_set_timing_params_commit(ctrl->phy,
@@ -4922,11 +4925,14 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 						"for seamless DMS usecase\n",
 						display->name);
 				} else {
+#endif
 					rc = dsi_phy_set_timing_params(ctrl->phy,
 						priv_info->phy_timing_val,
 						priv_info->phy_timing_len,
 						commit_phy_timing);
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 				}
+#endif
 				if (rc)
 					pr_err("Fail to add timing params\n");
 			}
@@ -4970,7 +4976,9 @@ static int dsi_display_set_mode_sub(struct dsi_display *display,
 
 	if ((mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
 			(display->panel->panel_mode == DSI_OP_CMD_MODE)) {
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 		commit_phy_timing = true;
+#endif
 		atomic_set(&display->clkrate_change_pending, 1);
 	}
 
@@ -5315,6 +5323,67 @@ static ssize_t sysfs_dynamic_dsi_clk_write(struct device *dev,
 
 }
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+static ssize_t sysfs_hbm_read(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+
+	if (!display || !display->panel)
+		return -ENODEV;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", display->panel->hbm_mode);
+}
+
+static ssize_t sysfs_hbm_write(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_display *display = dev_get_drvdata(dev);
+	struct dsi_panel *panel;
+	int rc, clk_rc, hbm_mode, old_mode;
+
+	if (!display || !display->panel)
+		return -ENODEV;
+
+	rc = kstrtoint(buf, 10, &hbm_mode);
+	if (rc)
+		return rc;
+	if (hbm_mode < 0 || hbm_mode > 1)
+		return -EINVAL;
+
+	mutex_lock(&display->display_lock);
+	panel = display->panel;
+	old_mode = panel->hbm_mode;
+	panel->hbm_mode = hbm_mode;
+	if (!dsi_panel_initialized(panel))
+		goto out;
+
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_CORE_CLK, DSI_CLK_ON);
+	if (rc) {
+		panel->hbm_mode = old_mode;
+		goto out;
+	}
+
+	rc = dsi_panel_apply_hbm_mode(panel);
+	if (rc) {
+		panel->hbm_mode = old_mode;
+	} else if (!hbm_mode) {
+		/* The stock HBM OFF command carries its own brightness. */
+		mutex_lock(&panel->panel_lock);
+		rc = dsi_panel_set_backlight(panel, panel->last_bl_lvl);
+		mutex_unlock(&panel->panel_lock);
+	}
+
+	clk_rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_CORE_CLK, DSI_CLK_OFF);
+	if (!rc)
+		rc = clk_rc;
+out:
+	mutex_unlock(&display->display_lock);
+	return rc ? rc : count;
+}
+#else
 static ssize_t sysfs_hbm_read(struct device *dev,
 		struct device_attribute *attr, char *buf)
 {
@@ -5377,6 +5446,7 @@ error:
 	mutex_unlock(&display->display_lock);
 	return ret == 0 ? count : ret;
 }
+#endif
 
 static DEVICE_ATTR(hbm, 0644,
 			sysfs_hbm_read,
@@ -7525,6 +7595,13 @@ int dsi_display_prepare(struct dsi_display *display)
 	dsi_display_ctrl_isr_configure(display, true);
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (display->is_cont_splash_enabled) {
+			pr_err("DMS is not supposed to be set on first frame\n");
+			rc = -EINVAL;
+			goto error;
+		}
+#else
 		if (display->is_cont_splash_enabled) {
 			pr_err("DMS is not supposed to be set on first frame, "
 			       "%s\n",
@@ -7543,26 +7620,12 @@ int dsi_display_prepare(struct dsi_display *display)
 						display->name, rc);
 			goto error;
 		}
+#endif
 		/* update dsi ctrl for new mode */
 		rc = dsi_display_pre_switch(display);
 		if (rc)
 			pr_err("[%s] panel pre-prepare-res-switch failed, rc=%d\n",
 					display->name, rc);
-#ifdef CONFIG_MACH_XIAOMI_COURBET
-		if (!rc && display->is_cont_splash_enabled &&
-		    display->config.panel_mode == DSI_OP_CMD_MODE) {
-			/*
-			 * Courbet's command-mode splash DMS path sends PPS and
-			 * timing commands during enable. Initialize the host here;
-			 * otherwise the first command transfer sees host_initialized
-			 * as false and fails before the panel can switch modes.
-			 */
-			rc = dsi_display_ctrl_init(display);
-			if (rc)
-				pr_err("[%s] failed to initialize DSI host for splash DMS, rc=%d\n",
-				       display->name, rc);
-		}
-#endif
 		goto error;
 	}
 
@@ -7998,6 +8061,24 @@ int dsi_display_enable(struct dsi_display *display)
 			pr_info("fod hbm off change to %x\n", ((u8 *)panel->hbm_fod_off.cmds[6].msg.tx_buf)[1]);
 		}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		/*
+		 * Keep Xiaomi's bootloader DSC and host setup. The two K9A
+		 * refresh modes share the same resolution and link clock, so
+		 * only the panel timing command is needed for the ROM's mode.
+		 */
+		if (display->config.panel_mode == DSI_OP_CMD_MODE) {
+			rc = dsi_panel_switch(panel);
+			if (rc) {
+				pr_err("[%s] splash timing switch failed, rc=%d\n",
+					display->name, rc);
+				return rc;
+			}
+			pr_info("[%s] Courbet stock splash handoff at %u Hz\n",
+				display->name,
+				panel->cur_mode->timing.refresh_rate);
+		}
+#else
 		/*
 		 * Start re-setting during continuous splash to perform mode
 		 * set before the first frame, if requested by the DT
@@ -8036,6 +8117,7 @@ int dsi_display_enable(struct dsi_display *display)
 				display->name, rc);
 			return rc;
 		}
+#endif
 
 		return 0;
 	}

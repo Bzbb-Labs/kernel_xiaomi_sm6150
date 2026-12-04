@@ -724,6 +724,45 @@ static int dsi_panel_update_backlight_demura_level(struct dsi_panel *panel,
 	return rc;
 }
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+static int dsi_panel_update_backlight(struct dsi_panel *panel, u32 bl_lvl)
+{
+	int rc = 0;
+	u32 bl_temp = 0;
+	struct mipi_dsi_device *dsi;
+
+	if (!panel || bl_lvl > 0xffff) {
+		pr_err("invalid params\n");
+		return -EINVAL;
+	}
+
+	if (panel->bl_config.bl_remap_flag &&
+	    panel->bl_config.brightness_max_level &&
+	    panel->bl_config.bl_max_level) {
+		bl_temp = (panel->bl_config.bl_max_level -
+			   panel->bl_config.bl_min_level) * bl_lvl /
+			  panel->bl_config.brightness_max_level +
+			  panel->bl_config.bl_min_level;
+	} else {
+		bl_temp = bl_lvl;
+	}
+
+	dsi = &panel->mipi_device;
+	if (panel->bl_config.dcs_type_ss_ea ||
+	    panel->bl_config.dcs_type_ss_eb ||
+	    panel->bl_config.xiaomi_k9a_36_flag)
+		rc = mipi_dsi_dcs_set_display_brightness_ss(dsi, bl_temp);
+	else
+		rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_temp);
+
+	if (panel->bl_config.xiaomi_f4_41_flag)
+		rc = dsi_panel_update_backlight_demura_level(panel, bl_temp);
+	if (rc < 0)
+		pr_err("failed to update dcs backlight:%d\n", bl_temp);
+
+	return rc;
+}
+#else
 static int dsi_panel_update_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
 {
@@ -769,6 +808,7 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 	return rc;
 }
+#endif
 
 static int dsi_panel_update_pwm_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
@@ -978,7 +1018,9 @@ bool hbm_skip_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 {
 	int rc = 0;
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	int bl_dc_min = panel->bl_config.bl_min_level * 2;
+#endif
 
 	struct dsi_backlight_config *bl = &panel->bl_config;
 
@@ -992,8 +1034,10 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		return rc;
 	}
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	if (bl_lvl > 0)
 		bl_lvl = ea_panel_calc_backlight(bl_lvl < bl_dc_min ? bl_dc_min : bl_lvl);
+#endif
 
 	if (dc_set_backlight(panel, bl_lvl)) {
 		panel->last_bl_lvl = bl_lvl;
@@ -2774,6 +2818,11 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 	panel->bl_config.xiaomi_f4_41_flag = utils->read_bool(utils->data,
 								"qcom,mdss-dsi-bl-xiaomi-f4-41-flag");
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	panel->bl_config.xiaomi_k9a_36_flag = utils->read_bool(utils->data,
+				"qcom,mdss-dsi-bl-xiaomi-k9a-36-flag");
+#endif
+
 	data = utils->get_property(utils->data, "qcom,bl-update-flag", NULL);
 	if (!data) {
 		panel->bl_config.bl_update = BL_UPDATE_NONE;
@@ -2831,8 +2880,10 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 	panel->bl_config.samsung_prepare_hbm_flag = utils->read_bool(utils->data,
 									"qcom,samsung-prepare-hbm");
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
 		"qcom,mdss-dsi-bl-inverted-dbv");
+#endif
 
 	if (panel->bl_config.type == DSI_BACKLIGHT_PWM) {
 		rc = dsi_panel_parse_bl_pwm_config(panel);
@@ -4882,8 +4933,10 @@ int dsi_panel_get_mode(struct dsi_panel *panel,
 		if (mode->panel_mode == DSI_OP_VIDEO_MODE)
 			mode->priv_info->mdp_transfer_time_us = 0;
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 		mode->splash_dms = of_property_read_bool(child_np,
 				"qcom,mdss-dsi-splash-dms-switch-to-this-timing");
+#endif
 	}
 	goto done;
 
@@ -6262,8 +6315,10 @@ int dsi_panel_enable(struct dsi_panel *panel)
 
 	count = panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_DISP_BC_120HZ].count;
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	if (panel->hbm_mode)
 		dsi_panel_apply_hbm_mode(panel);
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -6312,13 +6367,17 @@ int dsi_panel_enable(struct dsi_panel *panel)
 int dsi_panel_post_enable(struct dsi_panel *panel)
 {
 	int rc = 0;
+#ifndef CONFIG_MACH_XIAOMI_COURBET
  	u32 count;
+#endif
 
 	if (!panel) {
 		pr_err("invalid params\n");
 		return -EINVAL;
 	}
+#ifndef CONFIG_MACH_XIAOMI_COURBET
  	count = panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_DISP_BC_120HZ].count;
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
@@ -6329,6 +6388,7 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 		goto error;
 	}
 
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	if (count && (panel->cur_mode->timing.refresh_rate == 120)) {
 		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DISP_BC_120HZ);
 		if (rc)
@@ -6349,9 +6409,15 @@ int dsi_panel_post_enable(struct dsi_panel *panel)
 			pr_err("[%s] failed to send DSI_CMD_SET_DISP_DC_ON cmd, rc=%d\n",
 					panel->name, rc);
 	}
+#endif
 
 error:
 	mutex_unlock(&panel->panel_lock);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* Restore a userspace HBM request after the stock ON/PPS sequence. */
+	if (!rc && panel->hbm_mode)
+		rc = dsi_panel_apply_hbm_mode(panel);
+#endif
 	return rc;
 }
 

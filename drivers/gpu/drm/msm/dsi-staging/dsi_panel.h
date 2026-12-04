@@ -133,6 +133,9 @@ struct dsi_backlight_config {
 	bool dcs_type_ss_eb;
 	bool xiaomi_f4_36_flag;
 	bool xiaomi_f4_41_flag;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	bool xiaomi_k9a_36_flag;
+#endif
 
 	int en_gpio;
 	bool bl_remap_flag;
