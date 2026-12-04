@@ -35,6 +35,9 @@ typedef struct afe_ultrasound_state {
 	atomic_t *ptr_status;
 	atomic_t *ptr_state;
 	wait_queue_head_t *ptr_wait;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	struct mutex *ptr_afe_apr_lock;
+#endif
 	int timeout_ms;
 } afe_ultrasound_state_t;
 

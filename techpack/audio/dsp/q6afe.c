@@ -1832,6 +1832,9 @@ afe_ultrasound_state_t elus_afe = {
 	.ptr_status= &this_afe.status,
 	.ptr_state= &this_afe.state,
 	.ptr_wait= this_afe.wait,
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	.ptr_afe_apr_lock = &this_afe.afe_apr_lock,
+#endif
 	.timeout_ms= TIMEOUT_MS,
 };
 EXPORT_SYMBOL(elus_afe);

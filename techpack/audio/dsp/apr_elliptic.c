@@ -56,6 +56,9 @@ static int afe_set_parameter(int port,
 	u8 *packed_param_data = NULL;
 	int packed_data_size = sizeof(union param_hdrs) + length;
 	int ret = 0;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	bool apr_locked = false;
+#endif
 
 	pr_debug("[ELUS]: inside %s\n", __func__);
 
@@ -86,6 +89,12 @@ static int afe_set_parameter(int port,
 		goto fail_cmd;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* AFE replies share state and status with the other audio clients. */
+	mutex_lock(elus_afe.ptr_afe_apr_lock);
+	apr_locked = true;
+	atomic_set(elus_afe.ptr_status, 0);
+#endif
 	if (q6common_is_instance_id_supported()) {
 		set_param_v3_size += packed_data_size;
 		set_param_v3 = kzalloc(set_param_v3_size, GFP_KERNEL);
@@ -155,6 +164,10 @@ static int afe_set_parameter(int port,
 	}
 	ret = 0;
 fail_cmd:
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (apr_locked)
+		mutex_unlock(elus_afe.ptr_afe_apr_lock);
+#endif
 	pr_debug("%s param_id %x status %d\n", __func__, param_id, ret);
 	kfree(set_param_v2);
 	kfree(set_param_v3);
@@ -169,13 +182,13 @@ int32_t ultrasound_apr_set_parameter(int32_t port_id, uint32_t param_id,
 	int32_t  ret = 0;
 	uint32_t module_id;
 
-	pr_err("%s: port_id %x, param_id %x, module_id %x\n",
-			__func__, port_id, param_id, module_id);
-
 	if (port_id == ELLIPTIC_PORT_ID)
 		module_id = ELLIPTIC_ULTRASOUND_MODULE_TX;
 	else
 		module_id = ELLIPTIC_ULTRASOUND_MODULE_RX;
+
+	pr_debug("%s: port_id %x, param_id %x, module_id %x\n",
+		 __func__, port_id, param_id, module_id);
 
 	ret = afe_set_parameter(port_id,
 		param_id, module_id,
