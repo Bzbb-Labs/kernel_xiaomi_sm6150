@@ -2030,6 +2030,11 @@ static int ds28e16_probe(struct platform_device *pdev)
 	if (!pdev->dev.of_node || !of_device_is_available(pdev->dev.of_node))
 		return -ENODEV;
 
+#ifdef CONFIG_K9A_CHARGE
+	if (!onewire_gpio_get_status())
+		return -EPROBE_DEFER;
+#endif
+
 	if (pdev->dev.of_node) {
 		ds28e16_data = devm_kzalloc(&pdev->dev,
 			sizeof(struct ds28e16_data),

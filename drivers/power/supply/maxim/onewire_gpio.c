@@ -35,10 +35,30 @@
 #define OUTPUT_HIGH				(0x1 << 1)
 #define OUTPUT_LOW				0x1
 
+#ifdef CONFIG_K9A_CHARGE
+static inline void onewire_write_reg(u32 value, void __iomem *reg)
+{
+	writel(value, reg);
+	/* Start each timing interval after the GPIO write reaches TLMM. */
+	readl(reg);
+}
+
+#define ONE_WIRE_CONFIG_OUT \
+	onewire_write_reg(DRV_STRENGTH_4MA | GPIO_OUTPUT | GPIO_PULL_UP, \
+			  g_onewire_data->gpio_cfg66_reg)
+#define ONE_WIRE_CONFIG_IN \
+	onewire_write_reg(DRV_STRENGTH_4MA | GPIO_INPUT | GPIO_PULL_UP, \
+			  g_onewire_data->gpio_cfg66_reg)
+#define ONE_WIRE_OUT_HIGH \
+	onewire_write_reg(OUTPUT_HIGH, g_onewire_data->gpio_in_out_reg)
+#define ONE_WIRE_OUT_LOW \
+	onewire_write_reg(OUTPUT_LOW, g_onewire_data->gpio_in_out_reg)
+#else
 #define ONE_WIRE_CONFIG_OUT		writel_relaxed(DRV_STRENGTH_4MA | GPIO_OUTPUT | GPIO_PULL_UP, g_onewire_data->gpio_cfg66_reg)// OUT
 #define ONE_WIRE_CONFIG_IN		writel_relaxed(DRV_STRENGTH_4MA | GPIO_INPUT | GPIO_PULL_UP, g_onewire_data->gpio_cfg66_reg)// IN
 #define ONE_WIRE_OUT_HIGH		writel_relaxed(OUTPUT_HIGH, g_onewire_data->gpio_in_out_reg)// OUT: 1
 #define ONE_WIRE_OUT_LOW		writel_relaxed(OUTPUT_LOW, g_onewire_data->gpio_in_out_reg)// OUT: 0
+#endif
 
 struct onewire_gpio_data {
 	struct platform_device *pdev;
@@ -90,8 +110,26 @@ unsigned char ow_reset(void)
 	unsigned char presence = 0xFF;
 	unsigned long flags;
 
+#ifdef CONFIG_K9A_CHARGE
+	/* Pair with probe's release so the GPIO and mappings are ready. */
+	if (!smp_load_acquire(&onewire_gpio_detected))
+		return 1;
+#endif
+
 	raw_spin_lock_irqsave(&g_onewire_data->lock, flags);
 
+#ifdef CONFIG_K9A_CHARGE
+	/* Recharge the parasite-powered device before the next reset. */
+	ONE_WIRE_OUT_HIGH;
+	ONE_WIRE_CONFIG_OUT;
+	Delay_us(5);
+	if (!(readl_relaxed(g_onewire_data->gpio_in_out_reg) & 0x01)) {
+		raw_spin_unlock_irqrestore(&g_onewire_data->lock, flags);
+		pr_warn_ratelimited("K9A 1-Wire: GPIO%d stuck low before reset\n",
+				   g_onewire_data->ow_gpio);
+		return 1;
+	}
+#endif
 	ONE_WIRE_CONFIG_OUT;
 	ONE_WIRE_OUT_LOW;
 	Delay_us(50);// 48
@@ -101,7 +139,20 @@ unsigned char ow_reset(void)
 	presence = (unsigned char)readl_relaxed(g_onewire_data->gpio_in_out_reg) & 0x01; // Read
 	Delay_us(50);
 
+#ifdef CONFIG_K9A_CHARGE
+	/* The presence window has ended; leave the bus powered while idle. */
+	ONE_WIRE_OUT_HIGH;
+	ONE_WIRE_CONFIG_OUT;
+#endif
 	raw_spin_unlock_irqrestore(&g_onewire_data->lock, flags);
+#ifdef CONFIG_K9A_CHARGE
+	if (presence)
+		pr_warn_ratelimited("K9A 1-Wire: no presence on GPIO%d\n",
+				   g_onewire_data->ow_gpio);
+	else
+		pr_info_once("K9A 1-Wire: presence detected on GPIO%d\n",
+			     g_onewire_data->ow_gpio);
+#endif
 	return presence;
 }
 EXPORT_SYMBOL(ow_reset);
@@ -175,7 +226,12 @@ EXPORT_SYMBOL(write_byte);
 
 int onewire_gpio_get_status(void)
 {
+#ifdef CONFIG_K9A_CHARGE
+	/* Pair with probe's release of the fully initialized bus. */
+	return smp_load_acquire(&onewire_gpio_detected);
+#else
 	return onewire_gpio_detected;
+#endif
 }
 EXPORT_SYMBOL(onewire_gpio_get_status);
 
@@ -197,6 +253,10 @@ static int onewire_gpio_parse_dt(struct device *dev,
 	// parse gpio
 	pdata->ow_gpio = of_get_named_gpio_flags(np,
 					"xiaomi,ow_gpio", 0, NULL);
+#ifdef CONFIG_K9A_CHARGE
+	if (pdata->ow_gpio < 0)
+		return pdata->ow_gpio;
+#endif
 	ow_dbg("ow_gpio: %d\n", pdata->ow_gpio);
 
 	// parse gpio_num
@@ -208,6 +268,10 @@ static int onewire_gpio_parse_dt(struct device *dev,
 		pdata->gpio_num = val;
 
 	error = of_property_read_u32_array(np, "mi,onewire-gpio-cfg-addr", pdata->gpio_reg, 2);
+#ifdef CONFIG_K9A_CHARGE
+	if (error < 0)
+		return error;
+#endif
 	if (error < 0)
 		ow_err("Unable to read onewire gpio addr\n");
 
@@ -227,7 +291,11 @@ static int onewire_gpio_pinctrl_init(struct onewire_gpio_data *onewire_data)
 	if (IS_ERR_OR_NULL(onewire_data->ow_gpio_pinctrl)) {
 		retval = PTR_ERR(onewire_data->ow_gpio_pinctrl);
 		ow_err("Target does not use pinctrl %d\n", retval);
+#ifdef CONFIG_K9A_CHARGE
+		return retval ? retval : -ENODEV;
+#else
 		goto ow_gpio_err_pinctrl_get;
+#endif
 	}
 
 	onewire_data->pinctrl_state_active
@@ -236,7 +304,11 @@ static int onewire_gpio_pinctrl_init(struct onewire_gpio_data *onewire_data)
 	if (IS_ERR_OR_NULL(onewire_data->pinctrl_state_active)) {
 		retval = PTR_ERR(onewire_data->pinctrl_state_active);
 		ow_err("Can not lookup onewire_active pinstate %d\n", retval);
+#ifdef CONFIG_K9A_CHARGE
+		return retval ? retval : -ENODEV;
+#else
 		goto ow_gpio_err_pinctrl_lookup;
+#endif
 	}
 
 	onewire_data->pinctrl_state_sleep
@@ -245,17 +317,23 @@ static int onewire_gpio_pinctrl_init(struct onewire_gpio_data *onewire_data)
 	if (IS_ERR_OR_NULL(onewire_data->pinctrl_state_sleep)) {
 		retval = PTR_ERR(onewire_data->pinctrl_state_sleep);
 		ow_err("Can not lookup onewire_sleep  pinstate %d\n", retval);
+#ifdef CONFIG_K9A_CHARGE
+		return retval ? retval : -ENODEV;
+#else
 		goto ow_gpio_err_pinctrl_lookup;
+#endif
 	}
 
 	return 0;
 
+#ifndef CONFIG_K9A_CHARGE
 ow_gpio_err_pinctrl_get:
 	devm_pinctrl_put(onewire_data->ow_gpio_pinctrl);
 ow_gpio_err_pinctrl_lookup:
 	onewire_data->ow_gpio_pinctrl = NULL;
 
 	return retval;
+#endif
 }
 
 // read data from file
@@ -408,7 +486,9 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 
 		retval = onewire_gpio_parse_dt(&pdev->dev, onewire_data);
 		if (retval) {
+#ifndef CONFIG_K9A_CHARGE
 			retval = -EINVAL;
+#endif
 			goto onewire_parse_dt_err;
 		}
 	} else {
@@ -451,7 +531,13 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 	}
 
 	// gpio output 1
+#ifdef CONFIG_K9A_CHARGE
+	retval = gpio_direction_output(onewire_data->ow_gpio, 1);
+	if (retval)
+		goto onewire_interface_dev_create_err;
+#else
 	gpio_direction_output(onewire_data->ow_gpio, 1);
+#endif
 
 	onewire_data->ow_gpio_desc = gpio_to_desc(onewire_data->ow_gpio);
 	onewire_data->ow_gpio_chip = gpiod_to_chip(onewire_data->ow_gpio_desc);
@@ -460,6 +546,17 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 					(uint32_t)onewire_data->onewire_gpio_level_addr, 0x4);
 	onewire_data->gpio_cfg66_reg = devm_ioremap(&pdev->dev,
 					(uint32_t)onewire_data->onewire_gpio_cfg_addr, 0x4);
+#ifdef CONFIG_K9A_CHARGE
+	if (!onewire_data->gpio_in_out_reg || !onewire_data->gpio_cfg66_reg) {
+		retval = -ENOMEM;
+		goto onewire_interface_dev_create_err;
+	}
+
+	ONE_WIRE_OUT_HIGH;
+	ONE_WIRE_CONFIG_OUT;
+	/* DS28E16 power-up presence can take up to 2 ms to complete. */
+	usleep_range(2000, 2500);
+#endif
 	ow_log("onewire_gpio_level_addr is %x; onewire_gpio_cfg_addr is %x", (uint32_t)(onewire_data->onewire_gpio_level_addr), (uint32_t)(onewire_data->onewire_gpio_cfg_addr));
 	ow_log("onewire_data->gpio_cfg66_reg is %p; onewire_data->gpio_in_out_reg is %p",
         onewire_data->gpio_cfg66_reg,
@@ -469,6 +566,9 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 	onewire_data->dev = device_create(onewire_class,
 		pdev->dev.parent->parent, onewire_major, onewire_data, "onewirectrl");
 	if (IS_ERR(onewire_data->dev)) {
+#ifdef CONFIG_K9A_CHARGE
+		retval = PTR_ERR(onewire_data->dev);
+#endif
 		ow_err("Failed to create interface device\n");
 		goto onewire_interface_dev_create_err;
 	}
@@ -489,10 +589,20 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 		goto onewire_syfs_create_link_err;
 	}
 
+#ifdef CONFIG_K9A_CHARGE
+	/* Publish the initialized GPIO and mappings to verifier probes. */
+	smp_store_release(&onewire_gpio_detected, true);
+	dev_info(&pdev->dev, "K9A 1-Wire: GPIO%d ready after power-up\n",
+		 onewire_data->ow_gpio);
+#endif
 	return 0;
 onewire_syfs_create_link_err:
+#ifdef CONFIG_K9A_CHARGE
+	sysfs_remove_file(p, &dev_attr_ow_gpio.attr);
+#else
 	if (gpio_is_valid(onewire_data->ow_gpio))
 		sysfs_remove_file(&pdev->dev.kobj, &dev_attr_ow_gpio.attr);
+#endif
 onewire_sysfs_ow_gpio_err:
 	device_destroy(onewire_class, onewire_major);
 onewire_interface_dev_create_err:
@@ -501,7 +611,13 @@ onewire_interface_dev_create_err:
 onewire_ow_gpio_err:
 onewire_pinctrl_err:
 onewire_parse_dt_err:
+#ifdef CONFIG_K9A_CHARGE
+	/* Allocation and mappings belong to devres, including probe failures. */
+	g_onewire_data = NULL;
+	platform_set_drvdata(pdev, NULL);
+#else
 	kfree(onewire_data);
+#endif
 	return retval;
 }
 
@@ -509,11 +625,20 @@ static int onewire_gpio_remove(struct platform_device *pdev)
 {
 	struct onewire_gpio_data *onewire_data = platform_get_drvdata(pdev);
 
+#ifdef CONFIG_K9A_CHARGE
+	WRITE_ONCE(onewire_gpio_detected, false);
+	sysfs_remove_link(&onewire_data->dev->kobj, "pltdev");
+	sysfs_remove_file(&onewire_data->dev->kobj, &dev_attr_ow_gpio.attr);
+	device_destroy(onewire_class, onewire_major);
+	gpio_free(onewire_data->ow_gpio);
+	g_onewire_data = NULL;
+#else
 	if (gpio_is_valid(onewire_data->ow_gpio)) {
 		sysfs_remove_file(&pdev->dev.kobj, &dev_attr_ow_gpio.attr);
 		gpio_free(onewire_data->ow_gpio);
 	}
 	kfree(onewire_data);
+#endif
 
 	return 0;
 }
