@@ -1801,7 +1801,8 @@ static int bq2597x_init_adc(struct bq2597x *bq)
 	bq2597x_set_adc_scan(bq, ADC_IBAT, false);
 	bq2597x_set_adc_scan(bq, ADC_TBUS, false);
 	bq2597x_set_adc_scan(bq, ADC_TBAT, false);
-	bq2597x_set_adc_scan(bq, ADC_TDIE, false);
+	bq2597x_set_adc_scan(bq, ADC_TDIE,
+			    IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET));
 	bq2597x_set_adc_scan(bq, ADC_VAC, true);
 
 	if (bq->chip_vendor == SC8551)
@@ -1953,6 +1954,9 @@ static enum power_supply_property bq2597x_charger_props[] = {
 	POWER_SUPPLY_PROP_TI_BUS_CURRENT,
 	POWER_SUPPLY_PROP_TI_BUS_TEMPERATURE,
 	POWER_SUPPLY_PROP_TI_DIE_TEMPERATURE,
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	POWER_SUPPLY_PROP_CP_DIE_TEMP,
+#endif
 	POWER_SUPPLY_PROP_TI_ALARM_STATUS,
 	POWER_SUPPLY_PROP_TI_FAULT_STATUS,
 	POWER_SUPPLY_PROP_TI_REG_STATUS,
@@ -2049,6 +2053,15 @@ static int bq2597x_charger_get_property(struct power_supply *psy,
 
 		val->intval = bq->die_temp;
 		break;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	case POWER_SUPPLY_PROP_CP_DIE_TEMP:
+		ret = bq2597x_get_adc_data(bq, ADC_TDIE, &result);
+		if (ret)
+			return ret;
+		/* SMB5 expects deci-degrees C; TI ADC units are 0.5 C. */
+		val->intval = result * (bq->chip_vendor == SC8551 ? 10 : 5);
+		break;
+#endif
 	case POWER_SUPPLY_PROP_TI_ALARM_STATUS:
 
 		bq2597x_check_alarm_status(bq);
@@ -2671,4 +2684,3 @@ module_i2c_driver(bq2597x_charger_driver);
 MODULE_DESCRIPTION("TI BQ2597x Charger Driver");
 MODULE_LICENSE("GPL v2");
 MODULE_AUTHOR("Texas Instruments");
-
