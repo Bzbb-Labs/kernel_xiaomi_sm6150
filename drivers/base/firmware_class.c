@@ -32,6 +32,7 @@
 #include <linux/syscore_ops.h>
 #include <linux/reboot.h>
 #include <linux/security.h>
+#include <linux/cred.h>
 
 #include <generated/utsrelease.h>
 
@@ -400,6 +401,9 @@ MODULE_PARM_DESC(path, "customized firmware image search path with a higher prio
 static int
 fw_get_filesystem_firmware(struct device *device, struct firmware_buf *buf)
 {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	const struct cred *old_cred;
+#endif
 	loff_t size;
 	int i, len;
 	int rc = -ENOENT;
@@ -417,6 +421,10 @@ fw_get_filesystem_firmware(struct device *device, struct firmware_buf *buf)
 	if (!path)
 		return -ENOMEM;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* GPU firmware requests can originate from a userspace ioctl. */
+	old_cred = override_creds(&init_cred);
+#endif
 	for (i = 0; i < ARRAY_SIZE(fw_path); i++) {
 		/* skip the unset customized path */
 		if (!fw_path[i][0])
@@ -446,6 +454,9 @@ fw_get_filesystem_firmware(struct device *device, struct firmware_buf *buf)
 		fw_state_done(&buf->fw_st);
 		break;
 	}
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	revert_creds(old_cred);
+#endif
 	__putname(path);
 
 	return rc;
