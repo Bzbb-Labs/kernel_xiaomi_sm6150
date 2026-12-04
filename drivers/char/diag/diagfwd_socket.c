@@ -450,7 +450,12 @@ static void socket_open_client(struct diag_socket_info *info)
 	if (!info || info->port_type != PORT_TYPE_CLIENT)
 		return;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	ret = sock_create_kern(&init_net, AF_QIPCRTR, SOCK_DGRAM, PF_QIPCRTR,
+			       &info->hdl);
+#else
 	ret = sock_create(AF_QIPCRTR, SOCK_DGRAM, PF_QIPCRTR, &info->hdl);
+#endif
 	if (ret < 0 || !info->hdl) {
 		pr_err("diag: In %s, socket not initialized for %s\n", __func__,
 		       info->name);
@@ -483,7 +488,12 @@ static void socket_open_server(struct diag_socket_info *info)
 	if (!info || info->port_type != PORT_TYPE_SERVER)
 		return;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	ret = sock_create_kern(&init_net, AF_QIPCRTR, SOCK_DGRAM, PF_QIPCRTR,
+			       &info->hdl);
+#else
 	ret = sock_create(AF_QIPCRTR, SOCK_DGRAM, PF_QIPCRTR, &info->hdl);
+#endif
 	if (ret < 0 || !info->hdl) {
 		pr_err("diag: In %s, socket not initialized for %s\n", __func__,
 		       info->name);
