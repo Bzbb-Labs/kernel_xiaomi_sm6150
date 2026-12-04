@@ -31,11 +31,27 @@
 #include <linux/gpio/consumer.h>
 #include <linux/regmap.h>
 #include <linux/random.h>
+#include <linux/mutex.h>
 
 #define ds_info	pr_err
 #define ds_dbg	pr_err
 #define ds_err	pr_err
 #define ds_log	pr_err
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+static DEFINE_MUTEX(ds28e16_bus_lock);
+#endif
+
+static void ds28e16_reset_bus(void)
+{
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_lock(&ds28e16_bus_lock);
+#endif
+	ow_reset();
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_unlock(&ds28e16_bus_lock);
+#endif
+}
 
 struct ds28e16_data {
 	struct platform_device *pdev;
@@ -129,7 +145,7 @@ unsigned char crc_low_first(unsigned char *ptr, unsigned char len)
 	return (crc);
 }
 
-short Read_RomID(unsigned char *RomID)
+static short ds28e16_read_rom_id(unsigned char *RomID)
 {
 	unsigned char i;
 	unsigned char crc = 0x00;
@@ -175,6 +191,20 @@ short Read_RomID(unsigned char *RomID)
 	}
 }
 
+short Read_RomID(unsigned char *RomID)
+{
+	short ret;
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_lock(&ds28e16_bus_lock);
+#endif
+	ret = ds28e16_read_rom_id(RomID);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_unlock(&ds28e16_bus_lock);
+#endif
+	return ret;
+}
+
 unsigned short docrc16(unsigned short data)
 {
 	data = (data ^ (CRC16 & 0xff)) & 0xff;
@@ -191,13 +221,24 @@ unsigned short docrc16(unsigned short data)
 	return CRC16;
 }
 
-int DS28E16_standard_cmd_flow(unsigned char *write_buf, int delay_ms,
+static int ds28e16_command(unsigned char *write_buf, int delay_ms,
 unsigned char *read_buf, int *read_len, int write_len)
 {
 	unsigned char buf[128];
 	int i;
 	int buf_len = 0;
-	int expected_read_len = *read_len;
+	int expected_read_len;
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (!write_buf || !read_buf || !read_len || write_len <= 0 ||
+			write_len > sizeof(buf) - 3)
+		return DS_FALSE;
+#endif
+	expected_read_len = *read_len;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (expected_read_len <= 0 || expected_read_len > sizeof(buf) - 2)
+		return DS_FALSE;
+#endif
 
 	//NEW FLOW
 	/*'1 Wire
@@ -222,7 +263,12 @@ unsigned char *read_buf, int *read_len, int write_len)
 	if ((ow_reset()) != 0) {
 		ds_err("Failed to reset ds28e16!\n");
 		ow_reset();
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		/* Callers treat the command result as DS_TRUE/DS_FALSE. */
+		return DS_FALSE;
+#else
 		return ERROR_NO_DEVICE;
+#endif
 	}
 
 	write_byte(CMD_SKIP_ROM);
@@ -237,7 +283,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 	buf[buf_len++] = read_byte();
 
 	ds_err("DS28E16_standard_cmd_flow: crc is :\n");
-	ds_err("%02x %02x \n",buf[buf_len-1], buf[buf_len]);
+	ds_err("%02x %02x\n", buf[buf_len - 2], buf[buf_len - 1]);
 
 	CRC16 = 0;
 	for (i = 0; i < buf_len; i++)
@@ -284,6 +330,21 @@ unsigned char *read_buf, int *read_len, int write_len)
 	memcpy(read_buf, buf, *read_len);
 	ds_info("DS28E16_standard_cmd_flow success!\n");
 	return DS_TRUE;
+}
+
+int DS28E16_standard_cmd_flow(unsigned char *write_buf, int delay_ms,
+		unsigned char *read_buf, int *read_len, int write_len)
+{
+	int ret;
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_lock(&ds28e16_bus_lock);
+#endif
+	ret = ds28e16_command(write_buf, delay_ms, read_buf, read_len, write_len);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	mutex_unlock(&ds28e16_bus_lock);
+#endif
+	return ret;
 }
 
 //--------------------------------------------------------------------------
@@ -338,7 +399,7 @@ int DS28E16_cmd_readStatus(unsigned char *data)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -447,7 +508,7 @@ int DS28E16_cmd_readMemory(int pg, unsigned char *data)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -526,7 +587,7 @@ int DS28E16_cmd_writeMemory(int pg, unsigned char *data)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -567,7 +628,7 @@ int DS28E16_cmd_decrementCounter(void)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -620,7 +681,7 @@ int DS28E16_cmd_setPageProtection(int page, unsigned char prot)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -662,7 +723,7 @@ int DS28E16_cmd_device_disable(int op, unsigned char *password)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -740,7 +801,7 @@ unsigned char *challenge, unsigned char *hmac)
 		}
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -801,7 +862,7 @@ int pg, unsigned char *partial)
 			return DS_TRUE;
 	}
 
-	ow_reset();
+	ds28e16_reset_bus();
 	return DS_FALSE;
 }
 
@@ -825,13 +886,13 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 		if (ds28el16_get_page_status_retry(status_chip) == DS_TRUE) {
 			MANID[0] = status_chip[4];
 		} else {
-			ow_reset();
+			ds28e16_reset_bus();
 			return ERROR_R_STATUS;
 		}
 
 #ifndef CONFIG_K6_CHARGE
 		if (ds28el16_Read_RomID_retry(mi_romid) != DS_TRUE) {
-			ow_reset();
+			ds28e16_reset_bus();
 			return ERROR_R_ROMID;
 		}
 #endif
@@ -839,7 +900,7 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 
 #ifdef CONFIG_K6_CHARGE
 	if (ds28el16_Read_RomID_retry(mi_romid) != DS_TRUE) {
-		ow_reset();
+		ds28e16_reset_bus();
 		return ERROR_R_ROMID;
 	}
 #endif
@@ -849,7 +910,7 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	bdconst, S_Secret_PageNum, Secret_Seeds);
 	if (flag == DS_FALSE) {
 		ds_err("DS28E16_cmd_computeS_Secret error");
-		ow_reset();
+		ds28e16_reset_bus();
 		return ERROR_S_SECRET;
 	}
 
@@ -858,7 +919,7 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	PageNum, Challenge, MAC_Read_Value);
 	if (flag == DS_FALSE) {
 		ds_err("DS28E16_cmd_computeReadPageAuthentication error");
-		ow_reset();
+		ds28e16_reset_bus();
 		return ERROR_COMPUTE_MAC;
 	}
 
@@ -912,7 +973,7 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	flag = ds28el16_get_page_data_retry(PageNum, PageData);
 	if (flag != DS_TRUE) {
 		ds_err("DS28E16_cmd_readMemory error");
-		ow_reset();
+		ds28e16_reset_bus();
 		return ERROR_R_PAGEDATA;
 	}
 
