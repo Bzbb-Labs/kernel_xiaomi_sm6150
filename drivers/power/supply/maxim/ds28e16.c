@@ -1252,7 +1252,7 @@ static enum power_supply_property verify_props[] = {
 static int verify_get_property(struct power_supply *psy, enum power_supply_property psp,
 					union power_supply_propval *val)
 {
-	int ret;
+	int ret = 0;
 	unsigned char buf[50];
 #ifdef CONFIG_K6_CHARGE
 	struct ds28e16_data *data = power_supply_get_drvdata(psy);
@@ -1302,7 +1302,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_Read_RomID_retry(mi_romid);
 #endif
-		memcpy(val->arrayval, mi_romid, 8);
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) || ret == DS_TRUE)
+			memcpy(val->arrayval, mi_romid, 8);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
@@ -1330,7 +1331,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_status_retry(buf);
 #endif
-		memcpy(val->arrayval, buf, 8);
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) || ret == DS_TRUE)
+			memcpy(val->arrayval, buf, 8);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
@@ -1344,7 +1346,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(pagenumber, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) || ret == DS_TRUE)
+			memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
@@ -1358,7 +1361,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(0, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) || ret == DS_TRUE)
+			memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
@@ -1372,7 +1376,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(1, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) || ret == DS_TRUE)
+			memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
