@@ -77,6 +77,23 @@
 	status = "disabled";
 };
 
+/* These reference board interfaces are not used by the Courbet sound card. */
+&dai_hdmi_ms {
+	status = "disabled";
+};
+
+&dai_sen_auxpcm {
+	status = "disabled";
+};
+
+&tdm_sen_rx {
+	status = "disabled";
+};
+
+&tdm_sen_tx {
+	status = "disabled";
+};
+
 &soc {
 	cdc_pri_mi2s_gpios: msm_cdc_pinctrl_pri {
 		compatible = "qcom,msm-cdc-pinctrl";
