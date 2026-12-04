@@ -7026,6 +7026,10 @@ static bool qc3p5_vbus_timeout_check(struct smb_charger *chg,
 	ktime_t start_kt, delta_kt;
 	int rc = 0;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* Preserve the last valid sample for failed settling diagnostics. */
+	*vbus_uv = -ENODATA;
+#endif
 	rc = power_supply_get_property(chg->usb_psy,
 			POWER_SUPPLY_PROP_VOLTAGE_NOW,
 			&pval);
@@ -7033,6 +7037,9 @@ static bool qc3p5_vbus_timeout_check(struct smb_charger *chg,
 		smblib_err(chg, "Couldn't get VBUS voltage rc=%d\n", rc);
 		return false;
 	}
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	*vbus_uv = pval.intval;
+#endif
 
 	start_kt = ktime_get_boottime();
 	delta_kt = ktime_sub(ktime_get_boottime(), start_kt);
@@ -7045,6 +7052,9 @@ static bool qc3p5_vbus_timeout_check(struct smb_charger *chg,
 			smblib_err(chg, "Couldn't get VBUS voltage rc=%d\n", rc);
 			return false;
 		}
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		*vbus_uv = pval.intval;
+#endif
 		delta_kt = ktime_sub(ktime_get_boottime(), start_kt);
 	}
 
@@ -7089,6 +7099,10 @@ static int qc3p5_authenticate(struct smb_charger *chg)
 	 */
 	if (!qc3p5_vbus_timeout_check(chg, QC3P5_T_TA_DETECTION_TIMEOUT_PMIC_MS,
 			VBUS_5P5_V_UV, VBUS_6P4_V_UV, &vbus_uv)) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (vbus_uv < 0)
+			return -ENODEV;
+#endif
 		smblib_err(chg, "VBUS doesn't reach 6V vbus=%d\n", vbus_uv);
 		return -ENODEV;
 	}
@@ -7115,6 +7129,10 @@ static int qc3p5_authenticate(struct smb_charger *chg)
 	/* Return to QC3.0 Mode if VBUS doesn't reach 7V in 200ms 50ms buffer */
 	if (!qc3p5_vbus_timeout_check(chg, QC3P5_T_TA_CAP_TIMEOUT_PMIC_MS,
 			VBUS_6P65_V_UV, VBUS_9P8_V_UV, &vbus_uv)) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (vbus_uv < 0)
+			return -ENODEV;
+#endif
 		smblib_err(chg, "VBUS doesn't reach 7V vbus=%d\n", vbus_uv);
 		return -ENODEV;
 	}
