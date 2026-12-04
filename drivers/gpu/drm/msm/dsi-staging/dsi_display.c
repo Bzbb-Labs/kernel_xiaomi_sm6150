@@ -7543,6 +7543,21 @@ int dsi_display_prepare(struct dsi_display *display)
 		if (rc)
 			pr_err("[%s] panel pre-prepare-res-switch failed, rc=%d\n",
 					display->name, rc);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (!rc && display->is_cont_splash_enabled &&
+		    display->config.panel_mode == DSI_OP_CMD_MODE) {
+			/*
+			 * Courbet's command-mode splash DMS path sends PPS and
+			 * timing commands during enable. Initialize the host here;
+			 * otherwise the first command transfer sees host_initialized
+			 * as false and fails before the panel can switch modes.
+			 */
+			rc = dsi_display_ctrl_init(display);
+			if (rc)
+				pr_err("[%s] failed to initialize DSI host for splash DMS, rc=%d\n",
+				       display->name, rc);
+		}
+#endif
 		goto error;
 	}
 
