@@ -2730,7 +2730,9 @@ static int dsi_display_ctrl_init(struct dsi_display *display)
 	int rc = 0;
 	int i;
 	struct dsi_display_ctrl *ctrl;
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 	struct dsi_display_mode *cur_mode = display->panel->cur_mode;
+#endif
 	bool is_cont_splash_enabled = display->is_cont_splash_enabled;
 
 	/* when ULPS suspend feature is enabled, we will keep the lanes in
@@ -2744,6 +2746,8 @@ static int dsi_display_ctrl_init(struct dsi_display *display)
 		display_for_each_ctrl(i, display) {
 			ctrl = &display->ctrl[i];
 
+			/* Preserve Courbet's bootloader host setup. */
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 			if ((cur_mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) &&
 			    is_cont_splash_enabled) {
 				pr_info("[%s] Forcing DSI CTRL reinit for "
@@ -2751,6 +2755,7 @@ static int dsi_display_ctrl_init(struct dsi_display *display)
 					"continuous splash.\n", display->name);
 				is_cont_splash_enabled = false;
 			}
+#endif
 
 			rc = dsi_ctrl_host_init(ctrl->ctrl,
 					is_cont_splash_enabled);
