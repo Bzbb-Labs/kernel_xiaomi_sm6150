@@ -1215,6 +1215,22 @@ And public attribution of xiaomi platforms(like F3 and so and)
 	};
 };
 
+&fab_camnoc_virt {
+	qcom,bus-type = <1>;
+};
+
+&fab_ipa_virt {
+	qcom,bus-type = <1>;
+};
+
+&fab_mc_virt {
+	qcom,bus-type = <1>;
+};
+
+&fab_mc_virt_display {
+	qcom,bus-type = <1>;
+};
+
 &sdhc_2 {
 	status = "ok";
 };
