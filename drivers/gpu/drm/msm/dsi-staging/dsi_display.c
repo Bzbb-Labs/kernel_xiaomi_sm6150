@@ -8045,7 +8045,12 @@ int dsi_display_enable(struct dsi_display *display)
 	mode = display->panel->cur_mode;
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		/* Match Xiaomi's PPS-before-timing-switch sequence. */
+		rc = dsi_panel_post_switch(display->panel);
+#else
 		rc = dsi_panel_switch(display->panel);
+#endif
 		if (rc) {
 			pr_err("[%s] failed to switch DSI panel mode, rc=%d\n",
 				   display->name, rc);
@@ -8072,7 +8077,11 @@ int dsi_display_enable(struct dsi_display *display)
 	}
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		rc = dsi_panel_switch(display->panel);
+#else
 		rc = dsi_panel_post_switch(display->panel);
+#endif
 		if (rc)
 			pr_err("[%s] failed to switch DSI panel mode, rc=%d\n",
 				   display->name, rc);
