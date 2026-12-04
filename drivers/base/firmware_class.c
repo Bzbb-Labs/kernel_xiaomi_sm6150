@@ -33,6 +33,9 @@
 #include <linux/reboot.h>
 #include <linux/security.h>
 #include <linux/cred.h>
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#include <linux/init_task.h>
+#endif
 
 #include <generated/utsrelease.h>
 
