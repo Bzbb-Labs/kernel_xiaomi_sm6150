@@ -1166,6 +1166,9 @@ static int ds28el16_do_authentication(struct ds28e16_data *data)
 /* All power supply functions here */
 
 static enum power_supply_property verify_props[] = {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	POWER_SUPPLY_PROP_SCOPE,
+#endif
 	POWER_SUPPLY_PROP_ROMID,
 	POWER_SUPPLY_PROP_DS_STATUS,
 	POWER_SUPPLY_PROP_PAGENUMBER,
@@ -1200,6 +1203,12 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #endif
 
 	switch (psp) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	case POWER_SUPPLY_PROP_SCOPE:
+		/* The authentication IC is not a system power source. */
+		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
+		break;
+#endif
 	case POWER_SUPPLY_PROP_VERIFY_MODEL_NAME:
 #ifdef CONFIG_K6_CHARGE
 		ret = Read_RomID(mi_romid);
