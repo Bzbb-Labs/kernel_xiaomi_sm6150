@@ -1604,6 +1604,9 @@ static int smb5_init_usb_psy(struct smb5 *chip)
  * USB PC_PORT PSY REGISTRATION *
  ********************************/
 static enum power_supply_property smb5_usb_port_props[] = {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	POWER_SUPPLY_PROP_SCOPE,
+#endif
 	POWER_SUPPLY_PROP_TYPE,
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
@@ -1619,6 +1622,11 @@ static int smb5_usb_port_get_prop(struct power_supply *psy,
 	int rc = 0;
 
 	switch (psp) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	case POWER_SUPPLY_PROP_SCOPE:
+		val->intval = POWER_SUPPLY_SCOPE_SYSTEM;
+		break;
+#endif
 	case POWER_SUPPLY_PROP_TYPE:
 		val->intval = POWER_SUPPLY_TYPE_USB;
 		break;
@@ -1784,6 +1792,10 @@ static int smb5_usb_main_get_prop(struct power_supply *psy,
 	/* Use this property to report SMB health */
 	case POWER_SUPPLY_PROP_HEALTH:
 		rc = val->intval = smblib_get_prop_smb_health(chg);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (rc >= 0)
+			rc = 0;
+#endif
 		break;
 	/* Use this property to report overheat status */
 	case POWER_SUPPLY_PROP_HOT_TEMP:
@@ -2103,6 +2115,9 @@ static int smb5_init_dc_psy(struct smb5 *chip)
  * BATT PSY REGISTRATION *
  *************************/
 static enum power_supply_property smb5_batt_props[] = {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	POWER_SUPPLY_PROP_SCOPE,
+#endif
 	POWER_SUPPLY_PROP_INPUT_SUSPEND,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_HEALTH,
@@ -2158,6 +2173,11 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	int rc = 0;
 
 	switch (psp) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	case POWER_SUPPLY_PROP_SCOPE:
+		val->intval = POWER_SUPPLY_SCOPE_SYSTEM;
+		break;
+#endif
 	case POWER_SUPPLY_PROP_STATUS:
 		rc = smblib_get_prop_batt_status(chg, val);
 		break;
