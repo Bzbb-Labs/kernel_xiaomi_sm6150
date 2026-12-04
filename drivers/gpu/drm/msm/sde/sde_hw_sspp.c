@@ -1247,11 +1247,15 @@ static void _setup_layer_ops(struct sde_hw_pipe *c,
 		c->ops.setup_scaler_lut = is_qseed3_rev_qseed3lite(
 				c->catalog) ? reg_dmav1_setup_scaler3lite_lut
 				: reg_dmav1_setup_scaler3_lut;
-		ret = reg_dmav1_init_sspp_op_v4(is_qseed3_rev_qseed3lite(
-					c->catalog) ? SDE_SSPP_SCALER_QSEED3LITE
-					: SDE_SSPP_SCALER_QSEED3, c->idx);
-		if (!ret)
-			c->ops.setup_scaler = reg_dmav1_setup_vig_qseed3;
+		/* Courbet's QSEED3LITE scaler uses direct register programming. */
+		if (!IS_ENABLED(CONFIG_MACH_XIAOMI_COURBET) ||
+				!is_qseed3_rev_qseed3lite(c->catalog)) {
+			ret = reg_dmav1_init_sspp_op_v4(is_qseed3_rev_qseed3lite(
+						c->catalog) ? SDE_SSPP_SCALER_QSEED3LITE
+						: SDE_SSPP_SCALER_QSEED3, c->idx);
+			if (!ret)
+				c->ops.setup_scaler = reg_dmav1_setup_vig_qseed3;
+		}
 	}
 
 	if (test_bit(SDE_SSPP_SBUF, &features)) {
@@ -1381,4 +1385,3 @@ void sde_hw_sspp_destroy(struct sde_hw_pipe *ctx)
 	}
 	kfree(ctx);
 }
-
