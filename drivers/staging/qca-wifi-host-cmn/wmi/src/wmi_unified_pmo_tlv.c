@@ -17,6 +17,9 @@
  */
 
 #include <osdep.h>
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#include <linux/stddef.h>
+#endif
 #include "wmi.h"
 #include "wmi_unified_priv.h"
 #include "wmi_unified_pmo_api.h"
@@ -948,6 +951,11 @@ static QDF_STATUS extract_gtk_rsp_event_tlv(wmi_unified_t wmi_handle,
 {
 	WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param *fixed_param;
 	WMI_GTK_OFFLOAD_STATUS_EVENTID_param_tlvs *param_buf;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	u32 min_len = offsetofend(WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param,
+				 replay_counter);
+	u32 tlv_len;
+#endif
 
 	param_buf = (WMI_GTK_OFFLOAD_STATUS_EVENTID_param_tlvs *)evt_buf;
 	if (!param_buf) {
@@ -955,6 +963,21 @@ static QDF_STATUS extract_gtk_rsp_event_tlv(wmi_unified_t wmi_handle,
 		return QDF_STATUS_E_INVAL;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	fixed_param = param_buf->fixed_param;
+	if (!fixed_param || !gtk_rsp_param) {
+		WMI_LOGE("gtk status parameters are NULL");
+		return QDF_STATUS_E_INVAL;
+	}
+
+	/* The TLV decoder pads older firmware events to the host layout. */
+	tlv_len = WMITLV_GET_TLVLEN(fixed_param->tlv_header) + WMI_TLV_HDR_SIZE;
+	if (len < min_len || tlv_len < min_len || tlv_len > len) {
+		WMI_LOGE("Invalid length for GTK status: event %u, TLV %u",
+			 len, tlv_len);
+		return QDF_STATUS_E_INVAL;
+	}
+#else
 	if (len < sizeof(WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param)) {
 		WMI_LOGE("Invalid length for GTK status");
 		return QDF_STATUS_E_INVAL;
@@ -962,6 +985,7 @@ static QDF_STATUS extract_gtk_rsp_event_tlv(wmi_unified_t wmi_handle,
 
 	fixed_param = (WMI_GTK_OFFLOAD_STATUS_EVENT_fixed_param *)
 		param_buf->fixed_param;
+#endif
 
 	if (fixed_param->vdev_id >= WLAN_UMAC_PSOC_MAX_VDEVS) {
 		wmi_err_rl("Invalid vdev_id %u", fixed_param->vdev_id);
