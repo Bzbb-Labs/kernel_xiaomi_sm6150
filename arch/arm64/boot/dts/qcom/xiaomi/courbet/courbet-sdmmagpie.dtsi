@@ -699,6 +699,11 @@ And public attribution of xiaomi platforms(like F3 and so and)
 	pinctrl-0 = <&pm8008_active &pm8008_interrupt>;
 };
 
+/* Courbet uses the PM8008 regulators without its GPIO controller. */
+&pm8008_gpios {
+	status = "disabled";
+};
+
 &pm8008_regulators {
 	vdd_l1_l2-supply = <&S8C>;
 	vdd_l3_l4-supply = <&BOB>;
@@ -941,6 +946,15 @@ And public attribution of xiaomi platforms(like F3 and so and)
 };
 
 &spmi_bus {
+	/* Courbet uses PM8008 instead of the reference board's PM8009. */
+	qcom,pm8009@a {
+		status = "disabled";
+	};
+
+	qcom,pm8009@b {
+		status = "disabled";
+	};
+
         qcom,pm6150@0 {
                 pm6150_adc_tm_iio: adc_tm@3400 {
                         compatible = "qcom,adc-tm5-iio";
