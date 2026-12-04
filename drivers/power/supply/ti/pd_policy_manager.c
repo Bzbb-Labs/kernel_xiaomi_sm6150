@@ -143,6 +143,7 @@ static int pd_get_batt_current_thermal_level(struct usbpd_pm *pdpm, int *level)
 	return rc;
 }
 
+#ifndef CONFIG_K9A_CHARGE
 /* get capacity from battery power supply property */
 static int pd_get_batt_capacity(struct usbpd_pm *pdpm, int *capacity)
 {
@@ -166,6 +167,7 @@ static int pd_get_batt_capacity(struct usbpd_pm *pdpm, int *capacity)
 	*capacity = pval.intval;
 	return rc;
 }
+#endif
 
 /* determine whether to disable cp according to jeita status */
 static bool pd_disable_cp_by_jeita_status(struct usbpd_pm *pdpm)
@@ -469,7 +471,11 @@ static void usbpd_pm_update_cp_status(struct usbpd_pm *pdpm)
 	ret = power_supply_get_property(pdpm->cp_psy,
 			POWER_SUPPLY_PROP_TI_DIE_TEMPERATURE, &val);
 	if (!ret)
+#ifdef CONFIG_K9A_CHARGE
+		pdpm->cp.die_temp = val.intval;
+#else
 		pdpm->cp.die_temp = val.intval / 10;
+#endif
 
 	ret = power_supply_get_property(pdpm->cp_psy,
 			POWER_SUPPLY_PROP_TI_BATTERY_PRESENT, &val);
@@ -1163,7 +1169,9 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 	int thermal_level = 0;
 	static int curr_fcc_lmt, curr_ibus_lmt, retry_count;
 	static int request_fail_count = 0;
+#ifndef CONFIG_K9A_CHARGE
 	int capacity = 0;
+#endif
 
 	switch (pdpm->state) {
 	case PD_PM_STATE_ENTRY:
@@ -1176,7 +1184,9 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 		pdpm->is_temp_out_fc2_range = pd_disable_cp_by_jeita_status(pdpm);
 		pr_info("is_temp_out_fc2_range:%d\n", pdpm->is_temp_out_fc2_range);
 
+#ifndef CONFIG_K9A_CHARGE
 		pd_get_batt_capacity(pdpm, &capacity);
+#endif
 		effective_fcc_val = usbpd_get_effective_fcc_val(pdpm);
 
 		if (effective_fcc_val > 0) {
@@ -1190,8 +1200,13 @@ static int usbpd_pm_sm(struct usbpd_pm *pdpm)
 
 		if (pdpm->cp.vbat_volt < pm_config.min_vbat_for_cp) {
 			pr_info("batt_volt %d, waiting...\n", pdpm->cp.vbat_volt);
+#ifdef CONFIG_K9A_CHARGE
+		} else if (pdpm->cp.vbat_volt > pm_config.bat_volt_lp_lmt - 50) {
+			pr_info("batt_volt %d is too high for cp, charging with switch charger\n",
+#else
 		} else if (pdpm->cp.vbat_volt > pm_config.bat_volt_lp_lmt - 50 || capacity > 90) {
 			pr_info("batt_volt %d or capacity is too high for cp, charging with switch charger\n",
+#endif
 					pdpm->cp.vbat_volt);
 			usbpd_pm_move_state(pdpm, PD_PM_STATE_FC2_EXIT);
 			if (pm_config.bat_volt_lp_lmt < BAT_VOLT_LOOP_LMT)

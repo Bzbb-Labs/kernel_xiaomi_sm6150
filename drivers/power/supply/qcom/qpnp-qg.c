@@ -3601,7 +3601,7 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 					chip->batt_id_ohm / 1000, "K6_sunwoda_5020mah");
 #elif defined(CONFIG_K9A_CHARGE)
 				profile_node = of_batterydata_get_best_profile(chip->batt_node,
-					chip->batt_id_ohm / 1000, "K9A_sunwoda_4250mah");
+					chip->batt_id_ohm / 1000, "K9A_cosmx_4250mah");
 #else
 				profile_node = of_batterydata_get_best_profile(chip->batt_node,
 					chip->batt_id_ohm / 1000, "G7BSWDBM4P_4500mAh");

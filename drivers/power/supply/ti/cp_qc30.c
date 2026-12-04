@@ -1149,9 +1149,13 @@ void cp_statemachine(unsigned int port)
 
 	case CP_STATE_FLASH2_ENTRY_3:
 #if defined(CONFIG_K6_CHARGE) || defined(CONFIG_K9A_CHARGE)
+#ifdef CONFIG_K9A_CHARGE
+		if (pm_state.bq2597x.bus_error_status == VBUS_ERROR_HIGH) {
+#else
 		if (pm_state.bq2597x.bus_error_status == VBUS_ERROR_HIGH ||
 				pm_state.bq2597x.vbus_volt >
 				pm_state.bq2597x.vbat_volt * 2 + 400) {
+#endif
 			reverse_count = 0;
 			pr_err("vvbus=%d, too high to open cp switcher, decrease it.\n",
 					pm_state.bq2597x.vbus_volt);
