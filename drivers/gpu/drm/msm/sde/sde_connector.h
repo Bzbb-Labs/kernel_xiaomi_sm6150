@@ -432,6 +432,9 @@ struct sde_connector {
 	u32 esd_status_interval;
 	bool panel_dead;
 	bool esd_status_check;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	int esd_irq;
+#endif
 
 	bool bl_scale_dirty;
 	u32 bl_scale;

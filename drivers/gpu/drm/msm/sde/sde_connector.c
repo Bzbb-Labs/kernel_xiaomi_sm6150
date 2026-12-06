@@ -19,6 +19,10 @@
 #include "sde_encoder.h"
 #include <linux/backlight.h>
 #include <linux/string.h>
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#include <linux/gpio.h>
+#include <linux/interrupt.h>
+#endif
 #include "dsi_drm.h"
 #include "dsi_display.h"
 #include "sde_crtc.h"
@@ -809,6 +813,11 @@ void sde_connector_destroy(struct drm_connector *connector)
 
 	/* cancel if any pending esd work */
 	sde_connector_schedule_status_work(connector, false);
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (c_conn->esd_irq > 0)
+		free_irq(c_conn->esd_irq, c_conn);
+#endif
 
 	if (c_conn->ops.pre_destroy)
 		c_conn->ops.pre_destroy(connector, c_conn->display);
@@ -1891,35 +1900,33 @@ static int sde_connector_atomic_check(struct drm_connector *connector,
 static irqreturn_t esd_err_irq_handle(int irq, void *data)
 {
 	struct sde_connector *c_conn = data;
-	struct dsi_display *dsi_display;
+	struct dsi_display *display;
+	struct dsi_panel *panel;
 	struct drm_event event;
-	bool panel_on = false;
-	char err_irq_gpio_value = 1;
 
-	if (!c_conn && !c_conn->display) {
-		SDE_ERROR("not able to get connector object\n");
+	if (!c_conn || !c_conn->display || !c_conn->encoder ||
+			c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
 		return IRQ_HANDLED;
-	}
 
-	dsi_display = (struct dsi_display *)c_conn->display;
+	display = c_conn->display;
+	panel = display->panel;
+	if (!panel || !gpio_is_valid(panel->esd_config.esd_err_irq_gpio))
+		return IRQ_HANDLED;
 
-	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI) {
-		if (dsi_display && dsi_display->panel && dsi_display->panel->esd_config.esd_err_irq_gpio > 0) {
-			panel_on = dsi_display->panel->panel_initialized;
-			err_irq_gpio_value = gpio_get_value(dsi_display->panel->esd_config.esd_err_irq_gpio);
-		}
-	}
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized || c_conn->panel_dead ||
+			gpio_get_value_cansleep(panel->esd_config.esd_err_irq_gpio))
+		goto exit;
 
-	if (panel_on && (c_conn->panel_dead == false) && err_irq_gpio_value == 0) {
-		SDE_ERROR("esd check irq report PANEL_DEAD conn_id: %d enc_id: %d, panel_status[%d]\n",
-		c_conn->base.base.id, c_conn->encoder->base.id, panel_on);
-		c_conn->panel_dead = true;
-		event.type = DRM_EVENT_PANEL_DEAD;
-		event.length = sizeof(bool);
-		msm_mode_object_event_notify(&c_conn->base.base,
-			c_conn->base.dev, &event, (u8 *)&c_conn->panel_dead);
-		sde_encoder_display_failure_notification(c_conn->encoder, false);
-	}
+	SDE_ERROR("ESD interrupt on connector %d\n", c_conn->base.base.id);
+	c_conn->panel_dead = true;
+	event.type = DRM_EVENT_PANEL_DEAD;
+	event.length = sizeof(bool);
+	msm_mode_object_event_notify(&c_conn->base.base,
+		c_conn->base.dev, &event, (u8 *)&c_conn->panel_dead);
+	sde_encoder_display_failure_notification(c_conn->encoder, false);
+exit:
+	mutex_unlock(&panel->panel_lock);
 	return IRQ_HANDLED;
 }
 #endif
@@ -2361,22 +2368,6 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 				CONNECTOR_PROP_HDR_INFO);
 		}
 
-#ifdef CONFIG_MACH_XIAOMI_COURBET
-		/* register esd irq and enable it after panel enabled */
-		if (dsi_display && dsi_display->panel &&
-			dsi_display->panel->esd_config.esd_err_irq_gpio > 0) {
-			rc = request_threaded_irq(dsi_display->panel->esd_config.esd_err_irq,
-							NULL, esd_err_irq_handle,
-							dsi_display->panel->esd_config.esd_err_irq_flags,
-							"esd_err_irq", c_conn);
-			if (rc < 0) {
-				pr_err("%s: request irq %d failed\n", __func__, dsi_display->panel->esd_config.esd_err_irq);
-					dsi_display->panel->esd_config.esd_err_irq = 0;
-			} else {
-				pr_info("%s: Request esd irq succeed!\n", __func__);
-			}
-		}
-#endif
 	}
 
 	rc = sde_connector_get_info(&c_conn->base, &display_info);
@@ -2466,6 +2457,27 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	INIT_DELAYED_WORK(&c_conn->status_work,
 			sde_connector_check_status_work);
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (connector_type == DRM_MODE_CONNECTOR_DSI) {
+		dsi_display = display;
+		if (dsi_display && dsi_display->panel &&
+				dsi_display->panel->esd_config.esd_err_irq > 0) {
+			struct drm_panel_esd_config *esd =
+				&dsi_display->panel->esd_config;
+
+			rc = request_threaded_irq(esd->esd_err_irq, NULL,
+					esd_err_irq_handle,
+					esd->esd_err_irq_flags | IRQF_ONESHOT,
+					"esd_err_irq", c_conn);
+			if (rc) {
+				sde_connector_destroy(&c_conn->base);
+				return ERR_PTR(rc);
+			}
+			c_conn->esd_irq = esd->esd_err_irq;
+		}
+	}
+#endif
 
 	return &c_conn->base;
 

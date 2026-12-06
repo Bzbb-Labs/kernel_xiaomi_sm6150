@@ -300,6 +300,18 @@ static int dsi_panel_gpio_request(struct dsi_panel *panel)
 		}
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (gpio_is_valid(panel->esd_config.esd_err_irq_gpio)) {
+		rc = gpio_request_one(panel->esd_config.esd_err_irq_gpio,
+				GPIOF_IN, "esd_err_irq_gpio");
+		if (rc) {
+			if (gpio_is_valid(r_config->lcd_mode_sel_gpio))
+				gpio_free(r_config->lcd_mode_sel_gpio);
+			goto error_release_mode_sel;
+		}
+	}
+#endif
+
 	goto error;
 error_release_mode_sel:
 	if (gpio_is_valid(panel->bl_config.en_gpio))
@@ -330,6 +342,11 @@ static int dsi_panel_gpio_release(struct dsi_panel *panel)
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
 		gpio_free(panel->reset_config.lcd_mode_sel_gpio);
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (gpio_is_valid(panel->esd_config.esd_err_irq_gpio))
+		gpio_free(panel->esd_config.esd_err_irq_gpio);
+#endif
 
 	return rc;
 }
@@ -3486,25 +3503,24 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 	esd_config->status_mode = ESD_MODE_MAX;
 
 #ifdef CONFIG_MACH_XIAOMI_COURBET
-	/* esd-err-flag method will be prefered */
+	/* Prefer the panel's active-low error interrupt to polling. */
 	esd_config->esd_err_irq_gpio = of_get_named_gpio_flags(
 			panel->panel_of_node,
 			"qcom,esd-err-irq-gpio",
 			0,
 			(enum of_gpio_flags *)&(esd_config->esd_err_irq_flags));
+	if (esd_config->esd_err_irq_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
+
 	if (gpio_is_valid(esd_config->esd_err_irq_gpio)) {
 		esd_config->esd_err_irq = gpio_to_irq(esd_config->esd_err_irq_gpio);
-		rc = gpio_request(esd_config->esd_err_irq_gpio, "esd_err_irq_gpio");
-		if (rc)
-			pr_err("%s: Failed to get esd irq gpio %d (code: %d)",
-				__func__, esd_config->esd_err_irq_gpio, rc);
-		else
-			gpio_direction_input(esd_config->esd_err_irq_gpio);
+		if (esd_config->esd_err_irq < 0)
+			return esd_config->esd_err_irq;
 
 		return 0;
 	}
 #endif
-	
+
 	esd_config->esd_enabled = utils->read_bool(utils->data,
 		"qcom,esd-check-enabled");
 
@@ -3693,6 +3709,10 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		pr_debug("failed to get dms info, rc=%d\n", rc);
 
 	rc = dsi_panel_parse_esd_config(panel);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (rc)
+		goto error;
+#endif
 	if (rc)
 		pr_debug("failed to parse esd config, rc=%d\n", rc);
 
