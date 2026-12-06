@@ -2025,6 +2025,7 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-dispparam-crc-dcip3-on-command",
 	"qcom,mdss-dsi-dispparam-flat-mode-on-command",
 	"qcom,mdss-dsi-dispparam-flat-mode-off-command",
+	"qcom,mdss-dsi-panel-status-offset-command",
 #endif
 };
 
@@ -2103,6 +2104,7 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-dispparam-crc-dcip3-on-command-state",
 	"qcom,mdss-dsi-dispparam-flat-mode-on-command-state",
 	"qcom,mdss-dsi-dispparam-flat-mode-off-command-state",
+	"qcom,mdss-dsi-panel-status-offset-command-state",
 #endif
 };
 
@@ -2167,10 +2169,17 @@ static int dsi_panel_create_cmd_packets(const char *data,
 
 	return rc;
 error_free_payloads:
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	for (j = 0; j < i; j++) {
+		kfree(cmd[j].msg.tx_buf);
+		cmd[j].msg.tx_buf = NULL;
+	}
+#else
 	for (i = i - 1; i >= 0; i--) {
 		cmd--;
 		kfree(cmd->msg.tx_buf);
 	}
+#endif
 
 	return rc;
 }
@@ -2258,11 +2267,18 @@ static int dsi_panel_parse_cmd_sets_sub(struct dsi_panel_cmd_set *cmd,
 	} else {
 		pr_err("[%s] command state unrecognized-%s\n",
 		       cmd_set_state_map[type], state);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		rc = -EINVAL;
+#endif
 		goto error_free_mem;
 	}
 
 	return rc;
 error_free_mem:
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	dsi_panel_destroy_cmd_packets(cmd);
+	cmd->count = 0;
+#endif
 	kfree(cmd->cmds);
 	cmd->cmds = NULL;
 error:
@@ -3498,6 +3514,13 @@ static void dsi_panel_esd_config_deinit(struct drm_panel_esd_config *esd_config)
 	kfree(esd_config->status_value);
 	kfree(esd_config->status_valid_params);
 	kfree(esd_config->status_cmds_rlen);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (esd_config->offset_cmd.cmds)
+		dsi_panel_destroy_cmd_packets(&esd_config->offset_cmd);
+	kfree(esd_config->offset_cmd.cmds);
+	if (esd_config->status_cmd.cmds)
+		dsi_panel_destroy_cmd_packets(&esd_config->status_cmd);
+#endif
 	kfree(esd_config->status_cmd.cmds);
 }
 
@@ -3519,8 +3542,24 @@ int dsi_panel_parse_esd_reg_read_configs(struct dsi_panel *panel)
 	if (!esd_config)
 		return -EINVAL;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	rc = dsi_panel_parse_cmd_sets_sub(&esd_config->status_cmd,
+				DSI_CMD_SET_PANEL_STATUS, utils);
+	if (rc || !esd_config->status_cmd.cmds) {
+		rc = rc ? rc : -EINVAL;
+		goto error;
+	}
+	if (utils->get_property(utils->data,
+			"qcom,mdss-dsi-panel-status-offset-command", NULL)) {
+		rc = dsi_panel_parse_cmd_sets_sub(&esd_config->offset_cmd,
+				DSI_CMD_SET_PANEL_STATUS_OFFSET, utils);
+		if (rc)
+			goto error;
+	}
+#else
 	dsi_panel_parse_cmd_sets_sub(&esd_config->status_cmd,
 				DSI_CMD_SET_PANEL_STATUS, utils);
+#endif
 	if (!esd_config->status_cmd.count) {
 		pr_err("panel status command parsing failed\n");
 		rc = -EINVAL;
@@ -3608,6 +3647,21 @@ int dsi_panel_parse_esd_reg_read_configs(struct dsi_panel *panel)
 
 	return 0;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+error4:
+error3:
+error2:
+error1:
+error:
+	dsi_panel_esd_config_deinit(esd_config);
+	memset(&esd_config->offset_cmd, 0, sizeof(esd_config->offset_cmd));
+	memset(&esd_config->status_cmd, 0, sizeof(esd_config->status_cmd));
+	esd_config->status_buf = NULL;
+	esd_config->return_buf = NULL;
+	esd_config->status_value = NULL;
+	esd_config->status_valid_params = NULL;
+	esd_config->status_cmds_rlen = NULL;
+#else
 error4:
 	kfree(esd_config->return_buf);
 error3:
@@ -3618,6 +3672,7 @@ error2:
 error1:
 	kfree(esd_config->status_cmd.cmds);
 error:
+#endif
 	return rc;
 }
 
@@ -3633,7 +3688,7 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 	esd_config->status_mode = ESD_MODE_MAX;
 
 #ifdef CONFIG_MACH_XIAOMI_COURBET
-	/* Prefer the panel's active-low error interrupt to polling. */
+	/* K9A reports errors through both a GPIO and its status register. */
 	esd_config->esd_err_irq_gpio = of_get_named_gpio_flags(
 			panel->panel_of_node,
 			"qcom,esd-err-irq-gpio",
@@ -3646,8 +3701,6 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 		esd_config->esd_err_irq = gpio_to_irq(esd_config->esd_err_irq_gpio);
 		if (esd_config->esd_err_irq < 0)
 			return esd_config->esd_err_irq;
-
-		return 0;
 	}
 #endif
 
@@ -5052,6 +5105,17 @@ static int dsi_display_write_panel(struct dsi_panel *panel,
 error:
 	return rc;
 }
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+int dsi_panel_mi_write_cmd_set(struct dsi_panel *panel,
+		struct dsi_panel_cmd_set *set)
+{
+	if (!panel || !panel->host || !panel->host->ops || !panel->cur_mode ||
+			!set || (set->count && !set->cmds))
+		return -EINVAL;
+	return dsi_display_write_panel(panel, set);
+}
+#endif
 
 static struct dsi_read_config read_reg;
 int dsi_panel_get_lockdowninfo_for_tp(unsigned char *plockdowninfo)

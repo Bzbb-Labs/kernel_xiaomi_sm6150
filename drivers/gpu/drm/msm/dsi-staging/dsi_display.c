@@ -820,8 +820,15 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 		goto exit;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	rc = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
+			     DSI_ALL_CLKS, DSI_CLK_ON);
+	if (rc)
+		goto exit;
+#else
 	dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 			     DSI_ALL_CLKS, DSI_CLK_ON);
+#endif
 
 	/* Mask error interrupts before attempting ESD read */
 	mask = BIT(DSI_FIFO_OVERFLOW) | BIT(DSI_FIFO_UNDERFLOW);
@@ -829,6 +836,11 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	dsi_display_mask_ctrl_error_interrupts(dsi_display, mask, true);
 
 	if (status_mode == ESD_MODE_REG_READ) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		rc = dsi_panel_mi_write_cmd_set(panel, &panel->esd_config.offset_cmd);
+		if (rc)
+			goto status_done;
+#endif
 		rc = dsi_display_status_reg_read(dsi_display);
 	} else if (status_mode == ESD_MODE_SW_BTA) {
 		rc = dsi_display_status_bta_request(dsi_display);
@@ -837,6 +849,9 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 		panel->esd_config.esd_enabled = false;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+status_done:
+#endif
 	/* Unmask error interrupts if check passed */
 	if (rc > 0) {
 		dsi_display_set_ctrl_esd_check_flag(dsi_display, false);

@@ -1927,6 +1927,7 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 	if (!panel || !gpio_is_valid(panel->esd_config.esd_err_irq_gpio))
 		return IRQ_HANDLED;
 
+	mutex_lock(&c_conn->lock);
 	mutex_lock(&panel->panel_lock);
 	if (!panel->panel_initialized || c_conn->panel_dead ||
 			gpio_get_value_cansleep(panel->esd_config.esd_err_irq_gpio))
@@ -1941,6 +1942,7 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 	sde_encoder_display_failure_notification(c_conn->encoder, false);
 exit:
 	mutex_unlock(&panel->panel_lock);
+	mutex_unlock(&c_conn->lock);
 	return IRQ_HANDLED;
 }
 #endif
