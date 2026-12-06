@@ -229,6 +229,7 @@ static int dsi_display_mi_validate_packets(const u8 *data, size_t length,
 {
 	size_t offset = 0, tx_length;
 	u32 packets = 0;
+	bool last_command = false;
 
 	while (offset < length) {
 		if (length - offset < 7 || data[offset + 1] > 1 ||
@@ -237,10 +238,11 @@ static int dsi_display_mi_validate_packets(const u8 *data, size_t length,
 		tx_length = ((u16)data[offset + 5] << 8) | data[offset + 6];
 		if (tx_length > length - offset - 7)
 			return -EINVAL;
+		last_command = data[offset + 1];
 		offset += 7 + tx_length;
 		packets++;
 	}
-	if (!packets || (read && packets != 1))
+	if (!packets || (read && packets != 1) || (!read && !last_command))
 		return -EINVAL;
 	return 0;
 }
