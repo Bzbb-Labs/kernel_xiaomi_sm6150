@@ -29,6 +29,9 @@
 #include "dsi_pwr.h"
 #include "dsi_parser.h"
 #include "msm_drv.h"
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#include "dsi_panel_mi.h"
+#endif
 
 #define MAX_BL_LEVEL 4096
 #define MAX_BL_SCALE_LEVEL 1024
@@ -263,6 +266,9 @@ struct dsi_panel {
 
 	struct brightness_alpha_pair *fod_dim_lut;
 	u32 fod_dim_lut_count;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	struct dsi_panel_mi_cfg mi_cfg;
+#endif
 };
 
 static inline bool dsi_panel_ulps_feature_enabled(struct dsi_panel *panel)

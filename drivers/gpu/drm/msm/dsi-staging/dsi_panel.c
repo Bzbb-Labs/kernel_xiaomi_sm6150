@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
+ * Copyright (C) 2021 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -474,6 +475,10 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		}
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	usleep_range(12000, 12100);
+#endif
+
 	rc = dsi_panel_set_pinctrl_state(panel, true);
 	if (rc) {
 		pr_err("[%s] failed to set pinctrl, rc=%d\n", panel->name, rc);
@@ -516,6 +521,10 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 	int rc = 0;
 	bool skip_reset_gpio, skip_disable_regulator = false;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	skip_reset_gpio = false;
+#endif
+
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
@@ -538,6 +547,9 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 
 #ifdef CONFIG_TOUCHSCREEN_TDDI_DBCLK
 	skip_disable_regulator = panel->is_tddi_flag && is_tp_doubleclick_enable();
+#endif
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	usleep_range(20000, 20100);
 #endif
 	if (!skip_disable_regulator) {
 		rc = dsi_pwr_enable_regulator(&panel->power_info, false);
@@ -594,6 +606,18 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 error:
 	return rc;
 }
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+int dsi_panel_mi_tx_cmd_set(struct dsi_panel *panel, unsigned int type)
+{
+	if (!panel || !panel->host || !panel->host->ops ||
+			!panel->cur_mode || !panel->cur_mode->priv_info ||
+			type >= DSI_CMD_SET_MAX)
+		return -EINVAL;
+
+	return dsi_panel_tx_cmd_set(panel, type);
+}
+#endif
 
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
 {
@@ -682,6 +706,10 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 	dsi = &panel->mipi_device;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (panel->mi_cfg.xiaomi_k9a_36_flag)
+		return mipi_dsi_dcs_set_display_brightness_ss(dsi, bl_lvl);
+#endif
 	if (panel->bl_config.bl_inverted_dbv)
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
 
@@ -695,6 +723,13 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 	return rc;
 }
+
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+int dsi_panel_mi_update_backlight(struct dsi_panel *panel, u32 level)
+{
+	return dsi_panel_update_backlight(panel, level);
+}
+#endif
 
 static int dsi_panel_update_pwm_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
@@ -818,6 +853,10 @@ int dsi_panel_update_doze(struct dsi_panel *panel) {
 }
 
 int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (panel->mi_cfg.enabled)
+		return dsi_panel_mi_set_doze(panel, status);
+#endif
 	if (panel->doze_enabled == status)
 		return 0;
 
@@ -827,6 +866,12 @@ int dsi_panel_set_doze_status(struct dsi_panel *panel, bool status) {
 }
 
 int dsi_panel_set_doze_mode(struct dsi_panel *panel, enum dsi_doze_mode_type mode) {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (panel->mi_cfg.enabled)
+		return dsi_panel_mi_set_doze_brightness(panel,
+			mode == DSI_DOZE_HBM ? DOZE_BRIGHTNESS_HBM :
+			DOZE_BRIGHTNESS_LBM);
+#endif
 	if (panel->doze_mode == mode)
 		return 0;
 
@@ -876,6 +921,12 @@ int dsi_panel_set_backlight(struct dsi_panel *panel, u32 bl_lvl)
 		rc = backlight_device_set_brightness(bl->raw_bd, bl_lvl);
 		break;
 	case DSI_BACKLIGHT_DCS:
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (panel->mi_cfg.enabled) {
+			rc = dsi_panel_mi_set_backlight(panel, bl_lvl);
+			break;
+		}
+#endif
 		rc = dsi_panel_update_backlight(panel, bl_lvl);
 		break;
 	case DSI_BACKLIGHT_EXTERNAL:
@@ -1939,6 +1990,42 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-read-lockdown-info-command",
 	"qcom,mdss-dsi-dispparam-bc-120hz-command",
 	"qcom,mdss-dsi-dispparam-bc-60hz-command",
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	"qcom,mdss-dsi-dispparam-warm-command",
+	"qcom,mdss-dsi-dispparam-default-command",
+	"qcom,mdss-dsi-dispparam-cold-command",
+	"qcom,mdss-dsi-dispparam-papermode-command",
+	"qcom,mdss-dsi-dispparam-papermode1-command",
+	"qcom,mdss-dsi-dispparam-papermode2-command",
+	"qcom,mdss-dsi-dispparam-papermode3-command",
+	"qcom,mdss-dsi-dispparam-papermode4-command",
+	"qcom,mdss-dsi-dispparam-papermode5-command",
+	"qcom,mdss-dsi-dispparam-papermode6-command",
+	"qcom,mdss-dsi-dispparam-papermode7-command",
+	"qcom,mdss-dsi-dispparam-normal1-command",
+	"qcom,mdss-dsi-dispparam-normal2-command",
+	"qcom,mdss-dsi-dispparam-srgb-command",
+	"qcom,mdss-dsi-dispparam-ceon-command",
+	"qcom,mdss-dsi-dispparam-ceoff-command",
+	"qcom,mdss-dsi-dispparam-cabcuion-command",
+	"qcom,mdss-dsi-dispparam-cabcstillon-command",
+	"qcom,mdss-dsi-dispparam-cabcmovieon-command",
+	"qcom,mdss-dsi-dispparam-cabcoff-command",
+	"qcom,mdss-dsi-dispparam-skince-cabcuion-command",
+	"qcom,mdss-dsi-dispparam-skince-cabcstillon-command",
+	"qcom,mdss-dsi-dispparam-skince-cabcmovieon-command",
+	"qcom,mdss-dsi-dispparam-skince-cabcoff-command",
+	"qcom,mdss-dsi-dispparam-dimmingon-command",
+	"qcom,mdss-dsi-dispparam-dimmingoff-command",
+	"qcom,mdss-dsi-dispparam-acl-off-command",
+	"qcom,mdss-dsi-dispparam-acl-l1-command",
+	"qcom,mdss-dsi-dispparam-acl-l2-command",
+	"qcom,mdss-dsi-dispparam-acl-l3-command",
+	"qcom,mdss-dsi-dispparam-crc-off-command",
+	"qcom,mdss-dsi-dispparam-crc-dcip3-on-command",
+	"qcom,mdss-dsi-dispparam-flat-mode-on-command",
+	"qcom,mdss-dsi-dispparam-flat-mode-off-command",
+#endif
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1965,15 +2052,58 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	"qcom,mdss-dsi-doze-hbm-command-state",
+	"qcom,mdss-dsi-doze-lbm-command-state",
+	"qcom,mdss-dsi-dispparam-hbm-on-command-state",
+	"qcom,mdss-dsi-dispparam-hbm-off-command-state",
+#else
 	"qcom,mdss-dsi-dispparam-hbm-on-command-state",
 	"qcom,mdss-dsi-dispparam-hbm-off-command-state",
 	"qcom,mdss-dsi-doze-hbm-command-state",
 	"qcom,mdss-dsi-doze-lbm-command-state",
+#endif
 	"qcom,mdss-dsi-dispparam-hbm-fod-on-command-state",
 	"qcom,mdss-dsi-dispparam-hbm-fod-off-command-state",
 	"qcom,mdss-dsi-read-lockdown-info-command-state",
 	"qcom,mdss-dsi-dispparam-bc-120hz-command-state",
 	"qcom,mdss-dsi-dispparam-bc-60hz-command-state",
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	"qcom,mdss-dsi-dispparam-warm-command-state",
+	"qcom,mdss-dsi-dispparam-default-command-state",
+	"qcom,mdss-dsi-dispparam-cold-command-state",
+	"qcom,mdss-dsi-dispparam-papermode-command-state",
+	"qcom,mdss-dsi-dispparam-papermode1-command-state",
+	"qcom,mdss-dsi-dispparam-papermode2-command-state",
+	"qcom,mdss-dsi-dispparam-papermode3-command-state",
+	"qcom,mdss-dsi-dispparam-papermode4-command-state",
+	"qcom,mdss-dsi-dispparam-papermode5-command-state",
+	"qcom,mdss-dsi-dispparam-papermode6-command-state",
+	"qcom,mdss-dsi-dispparam-papermode7-command-state",
+	"qcom,mdss-dsi-dispparam-normal1-command-state",
+	"qcom,mdss-dsi-dispparam-normal2-command-state",
+	"qcom,mdss-dsi-dispparam-srgb-command-state",
+	"qcom,mdss-dsi-dispparam-ceon-command-state",
+	"qcom,mdss-dsi-dispparam-ceoff-command-state",
+	"qcom,mdss-dsi-dispparam-cabcuion-command-state",
+	"qcom,mdss-dsi-dispparam-cabcstillon-command-state",
+	"qcom,mdss-dsi-dispparam-cabcmovieon-command-state",
+	"qcom,mdss-dsi-dispparam-cabcoff-command-state",
+	"qcom,mdss-dsi-dispparam-skince-cabcuion-command-state",
+	"qcom,mdss-dsi-dispparam-skince-cabcstillon-command-state",
+	"qcom,mdss-dsi-dispparam-skince-cabcmovieon-command-state",
+	"qcom,mdss-dsi-dispparam-skince-cabcoff-command-state",
+	"qcom,mdss-dsi-dispparam-dimmingon-command-state",
+	"qcom,mdss-dsi-dispparam-dimmingoff-command-state",
+	"qcom,mdss-dsi-dispparam-acl-off-command-state",
+	"qcom,mdss-dsi-dispparam-acl-l1-command-state",
+	"qcom,mdss-dsi-dispparam-acl-l2-command-state",
+	"qcom,mdss-dsi-dispparam-acl-l3-command-state",
+	"qcom,mdss-dsi-dispparam-crc-off-command-state",
+	"qcom,mdss-dsi-dispparam-crc-dcip3-on-command-state",
+	"qcom,mdss-dsi-dispparam-flat-mode-on-command-state",
+	"qcom,mdss-dsi-dispparam-flat-mode-off-command-state",
+#endif
 };
 
 static int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -3725,6 +3855,9 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 
 	drm_panel_init(&panel->drm_panel);
 	mutex_init(&panel->panel_lock);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	dsi_panel_mi_init(panel);
+#endif
 
 	return panel;
 error:
@@ -3734,6 +3867,9 @@ error:
 
 void dsi_panel_put(struct dsi_panel *panel)
 {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	dsi_panel_mi_deinit(panel);
+#endif
 	/* free resources allocated for ESD check */
 	dsi_panel_esd_config_deinit(&panel->esd_config);
 
@@ -3815,6 +3951,9 @@ int dsi_panel_drv_deinit(struct dsi_panel *panel)
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	dsi_panel_mi_deinit(panel);
+#endif
 	mutex_lock(&panel->panel_lock);
 
 	rc = dsi_panel_bl_unregister(panel);
@@ -4328,6 +4467,12 @@ int dsi_panel_set_nolp(struct dsi_panel *panel)
 		panel->power_mode == SDE_MODE_DPMS_LP2))
 		dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 			"ibb", REGULATOR_MODE_NORMAL);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (panel->mi_cfg.enabled) {
+		rc = dsi_panel_mi_set_doze(panel, false);
+		goto exit;
+	}
+#endif
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_NOLP);
 	if (rc)
 		pr_err("[%s] failed to send DSI_CMD_SET_NOLP cmd, rc=%d\n",
@@ -4765,6 +4910,13 @@ int dsi_panel_disable(struct dsi_panel *panel)
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	panel->doze_enabled = false;
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	cancel_delayed_work(&panel->mi_cfg.dimming_work);
+	panel->mi_cfg.hbm_enabled = false;
+	panel->mi_cfg.last_bl_level = 0;
+	panel->mi_cfg.doze_brightness = DOZE_BRIGHTNESS_INVALID;
+#endif
+
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -4841,7 +4993,12 @@ int dsi_panel_apply_hbm_mode(struct dsi_panel *panel)
 		type = type_map[0];
 
 	mutex_lock(&panel->panel_lock);
-	rc = dsi_panel_tx_cmd_set(panel, type);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (panel->mi_cfg.enabled)
+		rc = dsi_panel_mi_set_hbm(panel, panel->hbm_mode == 1);
+	else
+#endif
+		rc = dsi_panel_tx_cmd_set(panel, type);
 	mutex_unlock(&panel->panel_lock);
 
 	return rc;
