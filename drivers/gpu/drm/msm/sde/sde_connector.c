@@ -1917,6 +1917,7 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 	struct dsi_display *display;
 	struct dsi_panel *panel;
 	struct drm_event event;
+	bool report = false;
 
 	if (!c_conn || !c_conn->display || !c_conn->encoder ||
 			c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
@@ -1935,13 +1936,17 @@ static irqreturn_t esd_err_irq_handle(int irq, void *data)
 
 	SDE_ERROR("ESD interrupt on connector %d\n", c_conn->base.base.id);
 	c_conn->panel_dead = true;
-	event.type = DRM_EVENT_PANEL_DEAD;
-	event.length = sizeof(bool);
-	msm_mode_object_event_notify(&c_conn->base.base,
-		c_conn->base.dev, &event, (u8 *)&c_conn->panel_dead);
-	sde_encoder_display_failure_notification(c_conn->encoder, false);
+	atomic_set(&panel->esd_recovery_pending, 1);
+	report = true;
 exit:
 	mutex_unlock(&panel->panel_lock);
+	if (report) {
+		event.type = DRM_EVENT_PANEL_DEAD;
+		event.length = sizeof(bool);
+		msm_mode_object_event_notify(&c_conn->base.base,
+			c_conn->base.dev, &event, (u8 *)&c_conn->panel_dead);
+		sde_encoder_display_failure_notification(c_conn->encoder, false);
+	}
 	mutex_unlock(&c_conn->lock);
 	return IRQ_HANDLED;
 }
