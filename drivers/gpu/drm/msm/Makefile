@@ -162,7 +162,8 @@ msm_drm-$(CONFIG_DRM_MSM_DSI_STAGING) += dsi-staging/dsi_phy.o \
 				dsi-staging/dsi_display_test.o
 
 ifeq ($(CONFIG_DRM_MSM_DSI_STAGING),y)
-msm_drm-$(CONFIG_MACH_XIAOMI_COURBET) += dsi-staging/dsi_panel_mi.o
+msm_drm-$(CONFIG_MACH_XIAOMI_COURBET) += dsi-staging/dsi_panel_mi.o \
+				       dsi-staging/dsi_display_mi.o
 endif
 
 msm_drm-$(CONFIG_DSI_PARSER) += dsi-staging/dsi_parser.o

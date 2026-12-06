@@ -1719,11 +1719,25 @@ static int sde_connector_init_debugfs(struct drm_connector *connector)
 
 static int sde_connector_late_register(struct drm_connector *connector)
 {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#ifdef CONFIG_DRM_MSM_DSI_STAGING
+	int rc = sde_connector_init_debugfs(connector);
+
+	if (rc)
+		return rc;
+	return dsi_display_mi_sysfs_init(connector);
+#endif
+#endif
 	return sde_connector_init_debugfs(connector);
 }
 
 static void sde_connector_early_unregister(struct drm_connector *connector)
 {
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+#ifdef CONFIG_DRM_MSM_DSI_STAGING
+	dsi_display_mi_sysfs_deinit(connector);
+#endif
+#endif
 	/* debugfs under connector->debugfs are deleted by drm_debugfs */
 }
 

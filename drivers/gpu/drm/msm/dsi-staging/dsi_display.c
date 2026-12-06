@@ -5241,6 +5241,16 @@ static ssize_t sysfs_hbm_write(struct device *dev,
 		return ret;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (display->panel->mi_cfg.enabled) {
+		if (hbm_mode < 0 || hbm_mode > 1)
+			return -EINVAL;
+		ret = dsi_display_mi_set_disp_param(display, hbm_mode ?
+				DISPPARAM_HBM_ON : DISPPARAM_HBM_OFF);
+		return ret ? ret : count;
+	}
+#endif
+
 	mutex_lock(&display->display_lock);
 
 	display->panel->hbm_mode = hbm_mode;
