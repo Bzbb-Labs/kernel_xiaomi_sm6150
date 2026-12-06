@@ -1496,6 +1496,10 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					&dsi_ops,
 					DRM_CONNECTOR_POLL_HPD,
 					DRM_MODE_CONNECTOR_DSI);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+		if (IS_ERR(connector))
+			connector = NULL;
+#endif
 		if (connector) {
 			priv->encoders[priv->num_encoders++] = encoder;
 			priv->connectors[priv->num_connectors++] = connector;
@@ -1511,9 +1515,17 @@ static int _sde_kms_setup_displays(struct drm_device *dev,
 					connector);
 		if (rc) {
 			SDE_ERROR("dsi %d ext bridge init failed\n", rc);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+			priv->connectors[--priv->num_connectors] = NULL;
+			priv->encoders[--priv->num_encoders] = NULL;
+			/* Stop the panel IRQ before its encoder is released. */
+			sde_connector_destroy(connector);
+#endif
 			dsi_display_drm_bridge_deinit(display);
 			sde_encoder_destroy(encoder);
+#ifndef CONFIG_MACH_XIAOMI_COURBET
 			sde_connector_destroy(connector);
+#endif
 		}
 	}
 
