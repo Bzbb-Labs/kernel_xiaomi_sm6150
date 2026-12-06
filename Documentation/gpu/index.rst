@@ -13,6 +13,7 @@ Linux GPU Driver Developer's Guide
    drm-client
    i915
    meson
+   msm-courbet
    pl111
    tegra
    tinydrm

@@ -177,7 +177,7 @@ int dsi_panel_mi_set_doze(struct dsi_panel *panel, bool enable)
 	rc = dsi_panel_mi_tx_cmd_set(panel, type);
 	if (rc)
 		return rc;
-	/* The K9A NOLP sequence selects 60 Hz; restore the active 60/90 Hz mode. */
+	/* K9A 42 NOLP selects 60 Hz; reapply each panel's active timing. */
 	if (!enable) {
 		rc = dsi_panel_mi_tx_cmd_set(panel, DSI_CMD_SET_TIMING_SWITCH);
 		if (rc)
