@@ -6969,6 +6969,9 @@ int dsi_display_set_mode(struct dsi_display *display,
 {
 	int rc = 0;
 	struct dsi_display_mode adj_mode;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	u32 previous_fps;
+#endif
 
 	if (!display || !mode || !display->panel) {
 		pr_err("Invalid params\n");
@@ -6977,6 +6980,10 @@ int dsi_display_set_mode(struct dsi_display *display,
 
 	mutex_lock(&display->display_lock);
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	previous_fps = display->panel->cur_mode ?
+		display->panel->cur_mode->timing.refresh_rate : 0;
+#endif
 	adj_mode = *mode;
 	adjust_timing_by_ctrl_count(display, &adj_mode);
 
@@ -7011,6 +7018,11 @@ int dsi_display_set_mode(struct dsi_display *display,
 	}
 
 	memcpy(display->panel->cur_mode, &adj_mode, sizeof(adj_mode));
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (previous_fps != adj_mode.timing.refresh_rate &&
+			display->drm_conn && display->drm_conn->kdev)
+		sysfs_notify(&display->drm_conn->kdev->kobj, NULL, "dynamic_fps");
+#endif
 error:
 	mutex_unlock(&display->display_lock);
 	return rc;

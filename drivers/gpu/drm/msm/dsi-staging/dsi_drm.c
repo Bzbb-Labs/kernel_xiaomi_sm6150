@@ -224,12 +224,12 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 	if (c_bridge->display->is_prim_display && atomic_read(&prim_panel_is_on)) {
 		cancel_delayed_work_sync(&prim_panel_work);
 		__pm_relax(&prim_panel_wakelock);
-	#ifdef CONFIG_MACH_XIAOMI_COURBET
+#ifdef CONFIG_MACH_XIAOMI_COURBET
 		if (!(c_bridge->dsi_mode.dsi_mode_flags & DSI_MODE_FLAG_DMS))
 			return;
-	#else
+#else
 		return;
-	#endif
+#endif
 	}
 
 	if (c_bridge->dsi_mode.dsi_mode_flags &
@@ -283,6 +283,10 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 int dsi_bridge_interface_enable(int timeout)
 {
 	int ret = 0;
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (!gbridge || !gbridge->display)
+		return -ENODEV;
+#endif
 	pr_info("%s start\n", __func__);
 	ret = wait_event_timeout(resume_wait_q,
 		!atomic_read(&resume_pending),
@@ -300,6 +304,10 @@ int dsi_bridge_interface_enable(int timeout)
 	}
 
 	__pm_stay_awake(&prim_panel_wakelock);
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	/* A fingerprint wake is not a pending refresh-rate switch. */
+	gbridge->dsi_mode.dsi_mode_flags = 0;
+#endif
 	dsi_bridge_pre_enable(&gbridge->base);
 
 	if (timeout > 0)
