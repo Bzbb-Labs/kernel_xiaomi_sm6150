@@ -198,3 +198,13 @@ config DRM_SDE_RSC
 	  avoids the display core power collapse. A client can also register
 	  for display core power collapse events on rsc.
 
+config DRM_SDE_XLOG_DEBUG
+	bool "Panic after dumping Courbet SDE errors"
+	depends on DRM_MSM && MACH_XIAOMI_COURBET
+	default n
+	help
+	  Enable the Xiaomi SDE panic behavior when debugging display errors
+	  on Courbet. Register and debug bus dumps are stored in memory before
+	  the system panics, allowing a crash dump to preserve their contents.
+	  If disabled, report the dumps in the kernel log without panicking.
+
