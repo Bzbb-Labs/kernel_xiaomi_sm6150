@@ -8235,8 +8235,19 @@ int dsi_display_read_panel(struct dsi_panel *panel, struct dsi_read_config *read
 		return -EPERM;
 	}
 
+#ifdef CONFIG_MACH_XIAOMI_COURBET
+	if (!read_config->read_cmd.cmds || read_config->read_cmd.count != 1 ||
+			!read_config->cmds_rlen ||
+			read_config->cmds_rlen > sizeof(read_config->rbuf))
+		return -EINVAL;
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+		DSI_ALL_CLKS, DSI_CLK_ON);
+	if (rc)
+		return rc;
+#else
 	dsi_display_clk_ctrl(display->dsi_clk_handle,
 		DSI_ALL_CLKS, DSI_CLK_ON);
+#endif
 
 	ctrl = &display->ctrl[display->cmd_master_idx];
 

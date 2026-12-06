@@ -10,6 +10,7 @@ struct dsi_panel;
 struct dsi_display;
 struct drm_connector;
 struct dsi_panel_cmd_set;
+struct dsi_read_config;
 
 /* DisplayFeature command values from Xiaomi's courbet-r-oss release. */
 enum mi_disp_param {
@@ -72,6 +73,8 @@ struct dsi_panel_mi_cfg {
 	u32 panel_on_dimming_delay;
 	u32 last_bl_level;
 	u32 doze_brightness;
+	u8 mipi_read_data[64];
+	u32 mipi_read_length;
 };
 
 void dsi_panel_mi_init(struct dsi_panel *panel);
@@ -88,5 +91,7 @@ int dsi_panel_mi_disp_param(struct dsi_panel *panel, u32 param);
 int dsi_display_mi_set_disp_param(struct dsi_display *display, u32 param);
 int dsi_display_mi_sysfs_init(struct drm_connector *connector);
 void dsi_display_mi_sysfs_deinit(struct drm_connector *connector);
+int dsi_display_read_panel(struct dsi_panel *panel,
+		struct dsi_read_config *read_config);
 
 #endif /* _DSI_PANEL_MI_H_ */

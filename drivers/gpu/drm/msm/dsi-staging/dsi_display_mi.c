@@ -3,6 +3,7 @@
 
 #include <linux/init.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/sysfs.h>
 
 #include "dsi_display.h"
@@ -213,12 +214,174 @@ static ssize_t wp_info_show(struct device *dev,
 	return scnprintf(buf, PAGE_SIZE, "%s\n", oled_wp);
 }
 
+static char *dsi_display_mi_next_token(char **input)
+{
+	char *token;
+
+	while ((token = strsep(input, " \t\n")))
+		if (*token)
+			return token;
+	return NULL;
+}
+
+static int dsi_display_mi_validate_packets(const u8 *data, size_t length,
+		bool read)
+{
+	size_t offset = 0, tx_length;
+	u32 packets = 0;
+
+	while (offset < length) {
+		if (length - offset < 7 || data[offset + 1] > 1 ||
+				data[offset + 2] > 3 || data[offset + 3] > 1)
+			return -EINVAL;
+		tx_length = ((u16)data[offset + 5] << 8) | data[offset + 6];
+		if (tx_length > length - offset - 7)
+			return -EINVAL;
+		offset += 7 + tx_length;
+		packets++;
+	}
+	if (!packets || (read && packets != 1))
+		return -EINVAL;
+	return 0;
+}
+
+static int dsi_display_mi_transfer_packets(struct dsi_panel *panel,
+		u8 *data, size_t length, bool read, u32 read_length)
+{
+	struct dsi_read_config read_config = { 0 };
+	struct dsi_cmd_desc cmd = { 0 };
+	struct dsi_panel_cmd_set set = {
+		.state = DSI_CMD_SET_STATE_LP,
+		.count = 1,
+		.cmds = &cmd,
+	};
+	size_t offset = 0;
+	int rc;
+
+	while (offset < length) {
+		cmd.msg.type = data[offset];
+		cmd.last_command = read || data[offset + 1];
+		cmd.msg.channel = data[offset + 2];
+		cmd.msg.flags = MIPI_DSI_MSG_USE_LPM;
+		if (data[offset + 3])
+			cmd.msg.flags |= MIPI_DSI_MSG_REQ_ACK;
+		cmd.post_wait_ms = cmd.msg.wait_ms = data[offset + 4];
+		cmd.msg.tx_len = ((u16)data[offset + 5] << 8) | data[offset + 6];
+		cmd.msg.tx_buf = data + offset + 7;
+		if (read) {
+			read_config.enabled = true;
+			read_config.cmds_rlen = read_length;
+			read_config.read_cmd = set;
+			rc = dsi_display_read_panel(panel, &read_config);
+			if (rc <= 0)
+				return rc ? rc : -EIO;
+			memcpy(panel->mi_cfg.mipi_read_data, read_config.rbuf,
+					read_length);
+			panel->mi_cfg.mipi_read_length = read_length;
+		} else {
+			rc = dsi_panel_mi_write_cmd_set(panel, &set);
+			if (rc)
+				return rc;
+			panel->mi_cfg.mipi_read_length = 0;
+		}
+		offset += 7 + cmd.msg.tx_len;
+	}
+	return 0;
+}
+
+static ssize_t mipi_reg_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct dsi_display *display = dsi_display_mi_from_dev(dev);
+	struct dsi_panel *panel;
+	char *input, *cursor, *token;
+	u8 *data;
+	u32 read, read_length;
+	size_t length = 0;
+	int rc = -EINVAL, clk_rc;
+
+	if (!display || !display->panel)
+		return -ENODEV;
+	if (!count || count > PAGE_SIZE)
+		return -EINVAL;
+	panel = display->panel;
+	input = kstrndup(buf, count, GFP_KERNEL);
+	data = kmalloc(count, GFP_KERNEL);
+	if (!input || !data) {
+		rc = -ENOMEM;
+		goto free_input;
+	}
+
+	cursor = input;
+	token = dsi_display_mi_next_token(&cursor);
+	if (!token || kstrtou32(token, 10, &read) || read > 1)
+		goto free_input;
+	token = dsi_display_mi_next_token(&cursor);
+	if (!token || kstrtou32(token, 10, &read_length) ||
+			read_length > sizeof(panel->mi_cfg.mipi_read_data) ||
+			(read && !read_length))
+		goto free_input;
+	while ((token = dsi_display_mi_next_token(&cursor))) {
+		if (length >= count || kstrtou8(token, 16, &data[length]))
+			goto free_input;
+		length++;
+	}
+	rc = dsi_display_mi_validate_packets(data, length, read);
+	if (rc)
+		goto free_input;
+
+	mutex_lock(&display->display_lock);
+	mutex_lock(&panel->panel_lock);
+	if (!panel->panel_initialized ||
+			atomic_read(&panel->esd_recovery_pending)) {
+		rc = -EAGAIN;
+		goto unlock;
+	}
+	rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_CORE_CLK, DSI_CLK_ON);
+	if (rc)
+		goto unlock;
+	rc = dsi_display_mi_transfer_packets(panel, data, length, read, read_length);
+	clk_rc = dsi_display_clk_ctrl(display->dsi_clk_handle,
+			DSI_CORE_CLK, DSI_CLK_OFF);
+	if (!rc)
+		rc = clk_rc;
+unlock:
+	mutex_unlock(&panel->panel_lock);
+	mutex_unlock(&display->display_lock);
+free_input:
+	kfree(data);
+	kfree(input);
+	return rc ? rc : count;
+}
+
+static ssize_t mipi_reg_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct dsi_display *display = dsi_display_mi_from_dev(dev);
+	struct dsi_panel_mi_cfg *mi;
+	ssize_t length = 0;
+	u32 i;
+
+	if (!display || !display->panel)
+		return -ENODEV;
+	mutex_lock(&display->panel->panel_lock);
+	mi = &display->panel->mi_cfg;
+	for (i = 0; i < mi->mipi_read_length; i++)
+		length += scnprintf(buf + length, PAGE_SIZE - length, "0x%02x%c",
+			mi->mipi_read_data[i],
+			i + 1 == mi->mipi_read_length ? '\n' : ' ');
+	mutex_unlock(&display->panel->panel_lock);
+	return length;
+}
+
 static DEVICE_ATTR_RW(disp_param);
 static DEVICE_ATTR_RO(doze_brightness);
 static DEVICE_ATTR_RW(doze_backlight);
 static DEVICE_ATTR_RW(thermal_hbm_disabled);
 static DEVICE_ATTR_RO(dynamic_fps);
 static DEVICE_ATTR_RO(wp_info);
+static DEVICE_ATTR_RW(mipi_reg);
 
 static struct attribute *dsi_display_mi_attrs[] = {
 	&dev_attr_disp_param.attr,
@@ -227,6 +390,7 @@ static struct attribute *dsi_display_mi_attrs[] = {
 	&dev_attr_thermal_hbm_disabled.attr,
 	&dev_attr_dynamic_fps.attr,
 	&dev_attr_wp_info.attr,
+	&dev_attr_mipi_reg.attr,
 	NULL,
 };
 
