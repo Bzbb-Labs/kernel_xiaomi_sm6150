@@ -1,5 +1,4 @@
 /* Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
- * Copyright (C) 2021 XiaoMi, Inc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
@@ -39,7 +38,6 @@
 	aliases {
 		spi0 = &qupv3_se0_spi;
 		spi1 = &qupv3_se4_spi;
-		spi2 = &qupv3_se8_spi;
 		i2c0 = &qupv3_se2_i2c;
 		i2c1 = &qupv3_se7_i2c;
 		i2c2 = &qupv3_se9_i2c;
@@ -65,7 +63,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_0>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_0: l2-cache {
@@ -102,7 +99,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_100>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_100: l2-cache {
@@ -135,7 +131,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_200>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_200: l2-cache {
@@ -167,7 +162,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_300>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_300: l2-cache {
@@ -199,7 +193,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_400>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_400: l2-cache {
@@ -231,7 +224,6 @@
 			capacity-dmips-mhz = <1024>;
 			sched-energy-costs = <&CPU_COST_0 &CLUSTER_COST_0>;
 			next-level-cache = <&L2_500>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs0>;
 			#cooling-cells = <2>;
 			L2_500: l2-cache {
@@ -263,7 +255,6 @@
 			capacity-dmips-mhz = <1740>;
 			sched-energy-costs = <&CPU_COST_1 &CLUSTER_COST_1>;
 			next-level-cache = <&L2_600>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs1>;
 			#cooling-cells = <2>;
 			L2_600: l2-cache {
@@ -304,7 +295,6 @@
 			capacity-dmips-mhz = <1740>;
 			sched-energy-costs = <&CPU_COST_1 &CLUSTER_COST_1>;
 			next-level-cache = <&L2_700>;
-                        freq-energy-model;
 			qcom,lmh-dcvs = <&lmh_dcvs1>;
 			#cooling-cells = <2>;
 			L2_700: l2-cache {
@@ -413,7 +403,8 @@
 				1939200	1362
 				2169600	1801
 				2208000	2000
-				2304000	2326
+				2361600	2326
+				2400000	2568
 			>;
 			idle-cost-data = <
 				100 80 60 40
@@ -453,7 +444,8 @@
 				1939200	50
 				2169600	60
 				2208000	61
-				2304000	62
+				2361600	62
+				2400000	63
 			>;
 			idle-cost-data = <
 				5 4 3 2 1
@@ -467,8 +459,7 @@
 	};
 
 	chosen {
-		bootargs = "rcupdate.rcu_expedited=1 rcu_nocbs=0-7 noirqdebug kpti=off mitigations=off nodebugmon quiet";
-		rng-seed = <0x12345678>;
+		bootargs = "rcupdate.rcu_expedited=1 rcu_nocbs=0-7";
 	};
 
 	soc: soc { };
@@ -476,10 +467,9 @@
 	firmware: firmware {
 		android {
 			compatible = "android,firmware";
-			boot_devices = "soc/1d84000.ufshc";
 			vbmeta {
 				compatible = "android,vbmeta";
-				parts = "vbmeta,boot,system,vendor,dtbo,recovery";
+				parts = "vbmeta,boot,system,vendor,dtbo";
 			};
 			fstab {
 				compatible = "android,fstab";
@@ -488,8 +478,8 @@
 					dev = "/dev/block/platform/soc/1d84000.ufshc/by-name/vendor";
 					type = "ext4";
 					mnt_flags = "ro,barrier=1,discard";
-					fsmgr_flags = "wait,avb";
-					status = "disabled";
+					fsmgr_flags = "wait,slotselect,avb";
+					status = "ok";
 				};
 			};
 		};
@@ -557,37 +547,37 @@
 		pil_adsp_mem: pil_adsp_region@95700000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x95700000 0 0x2600000>;
+			reg = <0 0x95700000 0 0x1e00000>;
 		};
 
-		wlan_msa_mem: wlan_msa_region@97d00000 {
+		wlan_msa_mem: wlan_msa_region@97500000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x97d00000 0 0x180000>;
+			reg = <0 0x97500000 0 0x180000>;
 		};
 
-		npu_mem: npu_region@97e80000 {
+		npu_mem: npu_region@97680000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x97e80000 0 0x80000>;
+			reg = <0 0x97680000 0 0x80000>;
 		};
 
-		pil_ipa_fw_mem: ips_fw_region@97f00000 {
+		pil_ipa_fw_mem: ips_fw_region@97700000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x97f00000 0 0x10000>;
+			reg = <0 0x97700000 0 0x10000>;
 		};
 
-		pil_ipa_gsi_mem: ipa_gsi_region@97f10000 {
+		pil_ipa_gsi_mem: ipa_gsi_region@97710000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x97f10000 0 0x5000>;
+			reg = <0 0x97710000 0 0x5000>;
 		};
 
-		pil_gpu_mem: gpu_region@97f15000 {
+		pil_gpu_mem: gpu_region@97715000 {
 			compatible = "removed-dma-pool";
 			no-map;
-			reg = <0 0x97f15000 0 0x2000>;
+			reg = <0 0x97715000 0 0x2000>;
 		};
 
 		qseecom_mem: qseecom_region@9e400000 {
@@ -596,20 +586,18 @@
 			reg = <0 0x9e400000 0 0x1400000>;
 		};
 
+		cdsp_sec_mem: cdsp_sec_regions@0x9f800000 {
+			compatible = "removed-dma-pool";
+			no-map;
+			reg = <0x0 0x9f800000 0x0 0x1e00000>;
+		};
+
 		adsp_mem: adsp_region {
 			compatible = "shared-dma-pool";
 			alloc-ranges = <0 0x00000000 0 0xffffffff>;
 			reusable;
 			alignment = <0 0x400000>;
 			size = <0 0xc00000>;
-		};
-
-		ramoops: ramoops@b0000000 {
-			compatible = "removed-dma-pool", "ramoops";
-			no-map;
-			reg = <0 0xb0000000 0 0x400000>;
-			record-size = <0x00200000>;
-			console-size = <0x00200000>;
 		};
 
 		cdsp_mem: cdsp_region {
@@ -660,7 +648,7 @@
 			alloc-ranges = <0 0x00000000 0 0xffffffff>;
 			reusable;
 			alignment = <0 0x400000>;
-			size = <0 0x8000000>;
+			size = <0 0x2000000>;
 			linux,cma-default;
 		};
 	};
@@ -979,33 +967,6 @@
 			   &cdsp_cdsp_l3_lat>;
 
 		#clock-cells = <1>;
-		qcom,cpufreq-table-0 =
-			< 300000>,
-			< 576000>,
-			< 768000>,
-			<1017600>,
-			<1248000>,
-			<1324800>,
-			<1497600>,
-			<1612800>,
-			<1708800>,
-			<1804800>;
-
-		qcom,cpufreq-table-6 =
-			< 300000>,
-			< 652800>,
-			< 806400>,
-			< 979200>,
-			<1094400>,
-			<1209600>,
-			<1324800>,
-			<1555200>,
-			<1708800>,
-			<1843200>,
-			<1939200>,
-			<2169600>,
-			<2208000>,
-			<2304000>;
 	};
 
 	cpucc_debug: syscon@182a0018 {
@@ -1222,9 +1183,10 @@
 		reg-names = "wdt-base";
 		interrupts = <GIC_SPI 0 IRQ_TYPE_NONE>,
 			     <GIC_SPI 1 IRQ_TYPE_NONE>;
-		qcom,bark-time = <20000>;
-		qcom,pet-time = <15000>;
+		qcom,bark-time = <11000>;
+		qcom,pet-time = <9360>;
 		qcom,ipi-ping;
+		qcom,wakeup-enable;
 		qcom,scandump-sizes = <0x10100 0x10100 0x10100 0x10100
 				       0x10100 0x10100 0x25900 0x25900>;
 	};
@@ -1240,7 +1202,7 @@
 		qcom,eud-clock-vote-req;
 		clocks = <&clock_gcc GCC_USB_PHY_CFG_AHB2PHY_CLK>;
 		clock-names = "eud_ahb2phy_clk";
-		status = "disabled";
+		status = "ok";
 	};
 
 	qcom,chd_sliver {
@@ -1466,6 +1428,15 @@
 		#thermal-sensor-cells = <1>;
 	};
 
+	dcc: dcc_v2@10a2000 {
+		compatible = "qcom,dcc-v2";
+		reg = <0x10a2000 0x1000>,
+		      <0x10ae000 0x2000>;
+		reg-names = "dcc-base", "dcc-ram-base";
+
+		dcc-ram-offset = <0x6000>;
+	};
+
 	qcom,llcc@9200000 {
 		compatible = "qcom,llcc-core", "syscon", "simple-mfd";
 		reg = <0x9200000 0x450000>;
@@ -1585,7 +1556,6 @@
 		qcom,adsp-remoteheap-vmid = <22 37>;
 		qcom,fastrpc-adsp-audio-pdr;
 		qcom,fastrpc-adsp-sensors-pdr;
-		qcom,qos-cores = <0 1 2 3 4 5>;
 
 		qcom,msm_fastrpc_compute_cb1 {
 			compatible = "qcom,msm-fastrpc-compute-cb";
@@ -1797,8 +1767,7 @@
 
 				msm_cdsp_rm: qcom,msm_cdsp_rm {
 					compatible = "qcom,msm-cdsp-rm";
-					qcom,qos-cores = <0 1 2 3 4 5>;
-					qcom,qos-latency-us = <67>;
+					qcom,qos-latency-us = <44>;
 					qcom,qos-maxhold-ms = <20>;
 					qcom,compute-cx-limit-en;
 					qcom,compute-priority-mode = <2>;
@@ -2218,7 +2187,7 @@
 		/* PM QoS */
 		qcom,pm-qos-irq-type = "affine_irq";
 		qcom,pm-qos-irq-latency = <67 67>;
-		qcom,pm-qos-cpu-groups = <0x7f 0x80>;
+		qcom,pm-qos-cpu-groups = <0x3f 0xc0>;
 		qcom,pm-qos-legacy-latency-us = <67 67>, <67 67>;
 
 		clocks = <&clock_gcc GCC_SDCC2_AHB_CLK>,
@@ -2319,7 +2288,7 @@
 
 		lanes-per-direction = <1>;
 		dev-ref-clk-freq = <0>; /* 19.2 MHz */
-		spm-level = <3>;
+		spm-level = <5>;
 
 		clock-names =
 			"core_clk",
@@ -2508,6 +2477,14 @@
 			<&apps_smmu 0x0514 0x0011>;
 	};
 
+	qcom_tzlog: tz-log@146aa720 {
+		compatible = "qcom,tz-log";
+		reg = <0x146aa720 0x3000>;
+		qcom,hyplog-enabled;
+		hyplog-address-offset = <0x410>;
+		hyplog-size-offset = <0x414>;
+	};
+
 	spmi_bus: qcom,spmi@c440000 {
 		compatible = "qcom,spmi-pmic-arb";
 		reg = <0xc440000 0x1100>,
@@ -2691,6 +2668,7 @@
 		vdd-1.8-xo-supply = <&pm6150l_l1>;
 		vdd-1.3-rfa-supply = <&pm6150l_l2>;
 		vdd-3.3-ch0-supply = <&pm6150l_l10>;
+		vdd-3.3-ch1-supply = <&pm6150l_l11>;
 		qcom,vdd-cx-mx-config = <640000 640000>;
 		qcom,smp2p_map_wlan_1_in {
 			interrupts-extended = <&smp2p_wlan_1_in 0 0>,
@@ -2790,7 +2768,6 @@
 
 	llcc_bw_opp_table: llcc-bw-opp-table {
 		compatible = "operating-points-v2";
-		BW_OPP_ENTRY( 150, 16); /*  2288 MB/s */
 		BW_OPP_ENTRY( 300, 16); /*  4577 MB/s */
 		BW_OPP_ENTRY( 466, 16); /*  7110 MB/s */
 		BW_OPP_ENTRY( 600, 16); /*  9155 MB/s */
@@ -2889,7 +2866,7 @@
 			<  768000  300000000 >,
 			< 1017600  556800000 >,
 			< 1248000  768000000 >,
-			< 1497600  940800000 >,
+			< 1497000  940800000 >,
 			< 1804800 1459200000 >;
 	};
 
@@ -2906,11 +2883,11 @@
 		qcom,target-dev = <&cpu6_cpu_l3_lat>;
 		qcom,cachemiss-ev = <0x17>;
 		qcom,core-dev-table =
-			< 1094400  556800000 >,
-			< 1324800  768000000 >,
+			< 1094000  556800000 >,
+			< 1324000  768000000 >,
 			< 1708800 1190400000 >,
-			< 1939200 1382400000 >,
-			< 2304000 1459200000 >;
+			< 1939000 1382400000 >,
+			< 2438400 1459200000 >;
 	};
 
 	cpu0_cpu_llcc_lat: qcom,cpu0-cpu-llcc-lat {
@@ -2928,8 +2905,8 @@
 		qcom,target-dev = <&cpu0_cpu_llcc_lat>;
 		qcom,cachemiss-ev = <0x2A>;
 		qcom,core-dev-table =
-			< 1324800 MHZ_TO_MBPS(300, 16) >,
-			< 1497600 MHZ_TO_MBPS(466, 16) >,
+			< 1324000 MHZ_TO_MBPS(300, 16) >,
+			< 1497000 MHZ_TO_MBPS(466, 16) >,
 			< 1804800 MHZ_TO_MBPS(600, 16) >;
 	};
 
@@ -2948,11 +2925,11 @@
 		qcom,target-dev = <&cpu6_cpu_llcc_lat>;
 		qcom,cachemiss-ev = <0x2A>;
 		qcom,core-dev-table =
-			<  806400 MHZ_TO_MBPS(300, 16) >,
-			< 1094400 MHZ_TO_MBPS(466, 16) >,
-			< 1708800 MHZ_TO_MBPS(600, 16) >,
+			<  806000 MHZ_TO_MBPS(300, 16) >,
+			< 1094000 MHZ_TO_MBPS(466, 16) >,
+			< 1324000 MHZ_TO_MBPS(600, 16) >,
 			< 1708800 MHZ_TO_MBPS(806, 16) >,
-			< 2304000 MHZ_TO_MBPS(933, 16) >;
+			< 2438400 MHZ_TO_MBPS(933, 16) >;
 	};
 
 	cpu0_llcc_ddr_lat: qcom,cpu0-llcc-ddr-lat {
@@ -2973,7 +2950,7 @@
 			<  768000 MHZ_TO_MBPS( 300, 4) >,
 			< 1017600 MHZ_TO_MBPS( 451, 4) >,
 			< 1248000 MHZ_TO_MBPS( 547, 4) >,
-			< 1497600 MHZ_TO_MBPS( 768, 4) >,
+			< 1497000 MHZ_TO_MBPS( 768, 4) >,
 			< 1804800 MHZ_TO_MBPS(1017, 4) >;
 	};
 
@@ -2992,11 +2969,11 @@
 		qcom,target-dev = <&cpu6_llcc_ddr_lat>;
 		qcom,cachemiss-ev = <0x1000>;
 		qcom,core-dev-table =
-			<  806400 MHZ_TO_MBPS( 451, 4) >,
-			< 1094400 MHZ_TO_MBPS( 547, 4) >,
-			< 1324800 MHZ_TO_MBPS(1017, 4) >,
+			<  806000 MHZ_TO_MBPS( 451, 4) >,
+			< 1094000 MHZ_TO_MBPS( 547, 4) >,
+			< 1324000 MHZ_TO_MBPS(1017, 4) >,
 			< 1708800 MHZ_TO_MBPS(1555, 4) >,
-			< 2304000 MHZ_TO_MBPS(1804, 4) >;
+			< 2438400 MHZ_TO_MBPS(1804, 4) >;
 	};
 
 	cpu0_cpu_ddr_latfloor: qcom,cpu0-cpu-ddr-latfloor {
@@ -3015,8 +2992,8 @@
 		qcom,core-dev-table =
 			<  768000 MHZ_TO_MBPS( 300, 4) >,
 			< 1248000 MHZ_TO_MBPS( 451, 4) >,
-			< 1497600 MHZ_TO_MBPS( 547, 4) >,
-			< 1804800 MHZ_TO_MBPS( 768, 4) >;
+			< 1497000 MHZ_TO_MBPS( 547, 4) >,
+			< 1804800 MHZ_TO_MBPS( 768,4) >;
 	};
 
 	cpu6_cpu_ddr_latfloor: qcom,cpu6-cpu-ddr-latfloor {
@@ -3033,11 +3010,11 @@
 		qcom,cpulist = <&CPU6 &CPU7>;
 		qcom,target-dev = <&cpu6_cpu_ddr_latfloor>;
 		qcom,core-dev-table =
-			< 1094400 MHZ_TO_MBPS( 300, 4) >,
-			< 1324800 MHZ_TO_MBPS( 547, 4) >,
-			< 1555200 MHZ_TO_MBPS( 768, 4) >,
-			< 1708800 MHZ_TO_MBPS(1017, 4) >,
-			< 2304000 MHZ_TO_MBPS(1804, 4) >;
+			< 1094000 MHZ_TO_MBPS( 300, 4) >,
+			< 1324000 MHZ_TO_MBPS( 547, 4) >,
+			< 1552200 MHZ_TO_MBPS( 768, 4) >,
+			< 1708000 MHZ_TO_MBPS(1017, 4) >,
+			< 2438400 MHZ_TO_MBPS(1804, 4) >;
 	};
 
 	npu_npu_ddr_bw: qcom,npu-npu-ddr-bw {
@@ -3277,13 +3254,12 @@
 #include "sdmmagpie-thermal.dtsi"
 
 &qupv3_se9_i2c {
-	status = "disabled";
+	status = "ok";
 	fsa4480: fsa4480@43 {
 		compatible = "qcom,fsa4480-i2c";
 		reg = <0x43>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&fsa_usbc_ana_en>;
-                status = "disabled";
 	};
 };
 
@@ -3291,9 +3267,8 @@
 #include "sdmmagpie-gpu.dtsi"
 
 &usb0 {
-	extcon = <&pm6150_pdphy>, <&pm6150_charger>;
+	extcon = <&pm6150_pdphy>, <&pm6150_charger>, <&eud>;
 };
-
 
 &msm_vidc0 {
 	qcom,cx-ipeak-data = <&cx_ipeak_lm 5>;
