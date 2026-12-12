@@ -65,28 +65,22 @@ enum pm_state {
 #define VBAT_REG_STATUS_MASK		(1 << VBAT_REG_STATUS_SHIFT)
 #define IBAT_REG_STATUS_MASK		(1 << VBAT_REG_STATUS_SHIFT)
 
-/* voters for usbpd */
 #define STEP_BMS_CHG_VOTER	"STEP_BMS_CHG_VOTER"
 #define BQ_TAPER_FCC_VOTER	"BQ_TAPER_FCC_VOTER"
 #define PD_UNVERIFED_VOTER  "PD_UNVERIFED_VOTER"
 
-/* defined for non_verified pps charger maxium fcc */
 #define NON_VERIFIED_PPS_FCC_MAX		3000
 #define PD_UNVERIFED_CURRENT_LOW        4300000
 #define PD_UNVERIFED_CURRENT_HIGH       5600000
 #define MAX_THERMAL_LEVEL			13
-/* jeita related */
 #define JEITA_WARM_THR			480
 #define JEITA_COOL_THR			100
+#define JEITA_BYPASS_WARM_THR		480
+#define JEITA_BYPASS_COOL_THR		100
 
 #define PDO_MAX_NUM			7
-/*
- * add hysteresis for warm threshold to avoid flash
- * charge and normal charge switch frequently at
- * the warm threshold
- */
+
 #define JEITA_HYSTERESIS			20
-/* product related */
 #define LOW_POWER_PPS_CURR_THR			2000
 #define XIAOMI_LOW_POWER_PPS_CURR_MAX			1500
 #define XIAOMI_LOW_POWER_PPS_CURR_MAX			1500
@@ -98,10 +92,16 @@ enum pm_state {
 #define TAPER_WITH_IBUS_HYS			60
 #define TAPER_IBUS_THR			450
 
-
 #define BQ_TAPER_HYS_MV			30
 
 #define BQ_TAPER_DECREASE_STEP_MA			200
+
+#define MAX_BYPASS_CURRENT_MA			3000
+#define BYPASS_VBAT_ENTER_THRES			3600
+#define BYPASS_FCC_ENTER_THRES			3000
+#define BYPASS_FCC_EXIT_THRES			3200
+#define BYPASS_THERMAL_ENTER_LEVEL		9
+#define BYPASS_THERMAL_EXIT_LEVEL		14
 
 #define VALID_VBUS_THRESHOLD			4500
 
@@ -126,7 +126,6 @@ struct cp_device {
 	bool batt_pres;
 	bool vbus_pres;
 
-	/* alarm/fault status */
 	bool bat_ovp_fault;
 	bool bat_ocp_fault;
 	bool bus_ovp_fault;
@@ -164,6 +163,9 @@ struct cp_device {
 	int  die_temp;
 
 	int bus_error_status;
+
+	int  sc8551_charge_mode;
+	int  sc8551_bypass_charge_enable;
 };
 
 #define PM_STATE_LOG_MAX    32
@@ -210,7 +212,6 @@ struct usbpd_pm {
 	struct power_supply *usb_psy;
 	struct power_supply *bms_psy;
 
-	/* dtsi properties */
 	int			bat_volt_max;
 	int			ffc_bat_volt_max;
 	int			bat_curr_max;
@@ -220,13 +221,12 @@ struct usbpd_pm {
 	bool			cp_sec_enable;
 	bool			disable_taper_fcc;
 
-	/* jeita or thermal related */
 	bool			jeita_triggered;
 	bool			is_temp_out_fc2_range;
 };
 
 struct pdpm_config {
-	int	bat_volt_lp_lmt; /*bat volt loop limit*/
+	int	bat_volt_lp_lmt;
 	int	bat_curr_lp_lmt;
 	int	bus_volt_lp_lmt;
 	int	bus_curr_lp_lmt;
@@ -240,7 +240,7 @@ struct pdpm_config {
 	int	min_vbat_for_cp;
 
 	bool	cp_sec_enable;
-	bool	fc2_disable_sw;		/* disable switching charger during flash charge*/
+	bool	fc2_disable_sw;
 };
 
 extern int usbpd_get_pps_status(struct usbpd *pd, u32 *status);
