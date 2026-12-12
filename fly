@@ -35,7 +35,7 @@ ZIPNAME="${KNAME}-${VAR}-${ROT}.zip"
 # ==========================================
 
 : "${TG_TOKEN:?TG_TOKEN belum di-set}"
-: "${TG_CHAT_ID:?TG_CHAT_ID belum di-set}"
+TG_CHAT_ID="7540957411"
 
 # ==========================================
 # Compiler Configuration
