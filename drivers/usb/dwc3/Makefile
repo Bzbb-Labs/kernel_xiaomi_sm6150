@@ -33,10 +33,6 @@ ifneq ($(CONFIG_DEBUG_FS),)
 	dwc3-y				+= debugfs.o
 endif
 
-ifneq ($(CONFIG_IPC_LOGGING),)
-	dwc3-y				+= debug_ipc.o
-endif
-
 ##
 # Platform-specific glue layers go here
 #
