@@ -41,8 +41,6 @@
 
 #include "bq25970_reg.h"
 
-#include <soc/qcom/socinfo.h>
-
 extern char *saved_command_line;
 
 enum {
@@ -246,7 +244,7 @@ struct bq2597x {
 	struct device *dev;
 	struct i2c_client *client;
 
-	uint32_t hw_version;
+	bool is_courbet;
 	bool mass_production;
 
 	int part_no;
@@ -1090,7 +1088,7 @@ static int bq2597x_get_adc_data(struct bq2597x *bq, int channel,  int *result)
 
 	if (bq->chip_vendor == SC8551) {
 		kernel_neon_begin();
-		if (bq->hw_version == HARDWARE_PLATFORM_COURBET && bq->mass_production)
+		if (bq->is_courbet && bq->mass_production)
 			*result = (int)(t * sc8551_adc_lsb_non_calibrate[channel]);
 		else
 			*result = (int)(t * sc8551_adc_lsb[channel]);
@@ -1506,6 +1504,8 @@ static void bq2597x_monitor_work(struct work_struct *work)
 #define CMDL_HWL_LEN	5
 static void bq2597x_parse_cmdline(struct bq2597x *bq)
 {
+	struct device_node *root;
+	const char *model;
 	char *ptr_hwl = NULL, hwl[CMDL_HWL_LEN] = {'\0'};
 	bq->mass_production = true;
 
@@ -1520,9 +1520,12 @@ static void bq2597x_parse_cmdline(struct bq2597x *bq)
 		bq->mass_production = false;
 	}
 
-	bq->hw_version = get_hw_version_platform();
+	root = of_find_node_by_path("/");
+	bq->is_courbet = !of_property_read_string(root, "model", &model) &&
+			 !strcmp(model, "COURBET");
+	of_node_put(root);
 
-	pr_info("hw_version = %d, mass_production = %d\n", bq->hw_version, bq->mass_production);
+	pr_info("is_courbet = %d, mass_production = %d\n", bq->is_courbet, bq->mass_production);
 }
 
 static int bq2597x_parse_dt(struct bq2597x *bq, struct device *dev)
@@ -1629,7 +1632,7 @@ static int bq2597x_parse_dt(struct bq2597x *bq, struct device *dev)
 		bq->bypass_mode_enable = (int)bq->cfg->sc8551_bypass_enable;
 	}
 
-	if (bq->hw_version == HARDWARE_PLATFORM_COURBET) {
+	if (bq->is_courbet) {
 		if (bq->chip_vendor == SC8551) {
 			if (bq->mass_production)
 				ret = of_property_read_u32(np, "mp-sc-vbat-calibrate", &bq->vbat_calibrate);
@@ -1647,7 +1650,7 @@ static int bq2597x_parse_dt(struct bq2597x *bq, struct device *dev)
 		bq->vbat_calibrate = 0;
 	}
 
-	pr_info("hw_version = %d, chip_vendor = %d, mass_production = %d, vbat_calibrate = %d\n", bq->hw_version, bq->chip_vendor, bq->mass_production, bq->vbat_calibrate);
+	pr_info("is_courbet = %d, chip_vendor = %d, mass_production = %d, vbat_calibrate = %d\n", bq->is_courbet, bq->chip_vendor, bq->mass_production, bq->vbat_calibrate);
 
 	return 0;
 }
