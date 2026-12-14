@@ -30,6 +30,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/iio/consumer.h>
 #include <linux/pmic-voter.h>
+#include <soc/qcom/socinfo.h>
 #include "smb5-reg.h"
 #include "smb5-lib.h"
 #include "schgm-flash.h"
@@ -3188,6 +3189,16 @@ static int smb5_init_hw(struct smb5 *chip)
 	int rc, type = 0;
 	u8 val = 0, mask = 0;
 	union power_supply_propval pval;
+
+	if (IS_ENABLED(CONFIG_K9A_CHARGE) &&
+	    get_hw_version_platform() == HARDWARE_PLATFORM_COURBET) {
+		rc = smblib_masked_write(chg, TYPE_C_TCCDEBOUNCE_CFG,
+					 TYPEC_TCCDEBOUNCE_TIMEOUT_SEL_MASK, 0);
+		if (rc < 0) {
+			dev_err(chg->dev, "Couldn't configure CC debounce rc=%d\n", rc);
+			return rc;
+		}
+	}
 
 	if (chip->dt.no_battery)
 		chg->fake_capacity = 50;
