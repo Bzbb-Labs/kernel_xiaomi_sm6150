@@ -1580,10 +1580,16 @@ static int bq2597x_parse_dt(struct bq2597x *bq, struct device *dev)
 	}
 
 	bq->vbat_calibrate = 0;
+	if (IS_ENABLED(CONFIG_K9A_CHARGE) &&
+	    bq->hw_version == HARDWARE_PLATFORM_COURBET) {
+		const char *prop = "ti-vbat-calibrate";
 
-	if (ret) {
-		bq_err("failed to read vbat_calibrate\n");
-		bq->vbat_calibrate = 0;
+		if (bq->chip_vendor == SC8551)
+			prop = bq->mass_production ? "mp-sc-vbat-calibrate" :
+				"pre-mp-sc-vbat-calibrate";
+		ret = of_property_read_s32(np, prop, &bq->vbat_calibrate);
+		if (ret)
+			bq_err("failed to read %s: %d\n", prop, ret);
 	}
 
 	pr_info("hw_version = %d, chip_vendor = %d, mass_production = %d, vbat_calibrate = %d\n", bq->hw_version, bq->chip_vendor, bq->mass_production, bq->vbat_calibrate);
