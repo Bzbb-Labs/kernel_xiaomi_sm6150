@@ -13,14 +13,15 @@ on:
         default: ksu
 
       target:
-        description: "Build Target"
+        description: "Build target (both builds aosp and oem)"
         required: true
         type: choice
         options:
+          - beta
           - aosp
           - oem
           - both
-        default: aosp
+        default: beta
 
 jobs:
   Mishiranu:
@@ -45,7 +46,7 @@ jobs:
       - name: 📦 Install Dependencies
         run: |
           sudo apt update -y
-          sudo apt install -y bc cpio flex bison aptitude git python-is-python3 tar aria2 perl wget curl lz4 libssl-dev \
+          sudo apt install -y bc cpio flex bison aptitude git python-is-python3 tar zip aria2 perl wget curl lz4 libssl-dev \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
       - name: 🔧 Setup Clang ZyC Toolchain
@@ -68,4 +69,3 @@ jobs:
         run: |
           export PATH="${{ github.workspace }}/clang/bin:$PATH"
           bash fly
-
