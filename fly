@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -uo pipefail
@@ -13,11 +12,10 @@ DEVICE="courbet"
 DEVICE_NAME="Xiaomi Mi 11 Lite"
 KNAME="Mishiranu"
 
-# Automatically detect build variant
-VAR="${BRANCH_NAME:+${BRANCH_NAME^^}}"
-VAR="${VAR:-OEM}"
-
-ROT="KSU"
+BRANCH_NAME="${BRANCH_NAME:-beta}"
+KSU="${KSU:-non-ksu}"
+VAR="${BRANCH_NAME^^}"
+ROT="${KSU^^}"
 
 ANYKERNEL_REPO="https://github.com/Szetian/AnyKernel3.git"
 ANYKERNEL_BRANCH="master"
@@ -66,10 +64,7 @@ CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32:-arm-linux-gnueabi-}"
 
 SECONDS=0
 
-DOCKER_OS="$(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
 DATE="$(TZ=Asia/Jakarta date '+%d %B %Y, %H:%M WIB')"
-COMPILER="$("$CLANG" --version 2>/dev/null | head -n1)"
-KVER="$(make -s -C "$KERNEL_DIR" kernelversion 2>/dev/null || echo "Unknown")"
 
 # ==========================================
 # Helper Functions
@@ -157,7 +152,9 @@ fail() {
     local reason="$1"
     local log_file="${2:-}"
 
-    local message="<b>Build Failed!</b>
+    local message
+
+    message="<b>Build Failed!</b>
 
 <b>Device:</b> $DEVICE_NAME ($DEVICE)
 <b>Variant:</b> $VAR ($ROT)
@@ -178,7 +175,7 @@ fail() {
 
 tg_msg "<b>Kernel Build Triggered</b>
 <b>Date:</b> $DATE
-<b>Variant:</b> $VAR" || \
+<b>Variant:</b> $VAR ($ROT)" || \
     echo "[Telegram] Initial notification failed."
 
 # ==========================================
