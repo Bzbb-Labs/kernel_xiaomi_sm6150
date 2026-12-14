@@ -135,7 +135,7 @@ enum print_reason {
 #define HIGH_NUM_PULSE_THR			12
 
 #define PD_UNVERIFED_CURRENT		4800000
-#ifdef CONFIG_K6_CHARGE
+#if defined(CONFIG_K6_CHARGE) || defined(CONFIG_K9A_CHARGE)
 #define PD_UNVERIFED_VOLTAGE		4450000
 #else
 #define PD_UNVERIFED_VOLTAGE		4400000
@@ -153,7 +153,11 @@ enum print_reason {
 #define PD_MICRO_7P5V	7500000
 #define PD_MICRO_8P5V	8500000
 #define PD_MICRO_9V		9000000
+#ifdef CONFIG_K9A_CHARGE
+#define ICL_LIMIT_LEVEL_THR		15
+#else
 #define ICL_LIMIT_LEVEL_THR		4
+#endif
 
 /* defined for qc2_unsupported */
 #define QC2_UNSUPPORTED_UA		1800000
@@ -177,7 +181,11 @@ enum print_reason {
 #define SDP_100_MA			100000
 #define SDP_CURRENT_UA			500000
 #define CDP_CURRENT_UA			1500000
+#ifdef CONFIG_K9A_CHARGE
+#define DCP_CURRENT_UA			1600000
+#else
 #define DCP_CURRENT_UA			2200000
+#endif
 #define HVDCP_CURRENT_UA		3000000
 #define HVDCP_CLASS_B_CURRENT_UA		3100000
 #define HVDCP2_CURRENT_UA		1500000
@@ -218,7 +226,7 @@ enum print_reason {
 
 /* ffc related */
 #define NON_FFC_VFLOAT_VOTER			"NON_FFC_VFLOAT_VOTER"
-#ifdef CONFIG_K6_CHARGE
+#if defined(CONFIG_K6_CHARGE) || defined(CONFIG_K9A_CHARGE)
 #define NON_FFC_VFLOAT_UV			4450000
 #else
 #define NON_FFC_VFLOAT_UV			4400000
