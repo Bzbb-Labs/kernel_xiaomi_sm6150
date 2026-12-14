@@ -2668,17 +2668,16 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	struct goodix_fw_version chip_ver;
 	char k_buf[100] = {0};
 	int ret = 0;
-	int cnt = -EINVAL;
+	int cnt = 0;
 
 	if (*pos != 0 || !hw_ops)
 		return 0;
 	if (hw_ops->read_version) {
 		ret = hw_ops->read_version(goodix_core_data, &chip_ver);
 		if (!ret) {
-			cnt = snprintf(&k_buf[0], PAGE_SIZE,
-				"patch_pid:%s\n",
-				chip_ver.patch_pid);
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
+			cnt = scnprintf(k_buf, sizeof(k_buf), "patch_pid:%.*s\n",
+				(int)sizeof(chip_ver.patch_pid), chip_ver.patch_pid);
+			cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
 				"patch_vid:%02x%02x%02x%02x\n",
 				chip_ver.patch_vid[0], chip_ver.patch_vid[1],
 				chip_ver.patch_vid[2], chip_ver.patch_vid[3]);
@@ -2688,17 +2687,11 @@ static ssize_t goodix_fw_version_info_read(struct file *file, char __user *buf,
 	if (hw_ops->get_ic_info) {
 		ret = hw_ops->get_ic_info(goodix_core_data, &goodix_core_data->ic_info, false);
 		if (!ret) {
-			cnt += snprintf(&k_buf[cnt], PAGE_SIZE,
+			cnt += scnprintf(k_buf + cnt, sizeof(k_buf) - cnt,
 				"config_version:%x\n", goodix_core_data->ic_info.version.config_version);
 		}
 	}
-	cnt = cnt > count ? count : cnt;
-	ret = copy_to_user(buf, k_buf, cnt);
-	*pos += cnt;
-	if (ret != 0)
-		return 0;
-	else
-		return cnt;
+	return simple_read_from_buffer(buf, count, pos, k_buf, cnt);
 }
 static const struct file_operations goodix_fw_version_info_ops = {
 	.read = goodix_fw_version_info_read,
