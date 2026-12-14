@@ -1,21 +1,18 @@
-#!/usr/bin/env bash
+#!/usr/bin/env sh
 
-set -euo pipefail
+set -eu
 
-cd -- "$(dirname "${BASH_SOURCE[0]}")"
+CDPATH='' cd -- "$(dirname -- "$0")"
 out="$(mktemp -d)"
 trap 'rm -rf -- "$out"' EXIT
 
-# Array of device names
-devices=("courbet")
-
-# Loop through the devices
-for device in "${devices[@]}"
+for device in courbet
 do
     echo "Generating defconfig for $device"
-    make ARCH=arm64 O="$out" "vendor/${device}_defconfig"
-    make ARCH=arm64 O="$out" menuconfig
-    cp "$out/.config" "arch/arm64/configs/vendor/${device}_defconfig"
+    target="vendor/${device}_defconfig"
+    make ARCH=arm64 O="$out" LLVM=1 LLVM_IAS=1 "$target"
+    make ARCH=arm64 O="$out" LLVM=1 LLVM_IAS=1 menuconfig
+    cp "$out/.config" "arch/arm64/configs/$target"
     echo "Defconfig generated for $device"
     echo ""
 done
