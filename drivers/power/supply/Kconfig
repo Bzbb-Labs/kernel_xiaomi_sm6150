@@ -617,6 +617,14 @@ config K6_CHARGE
 	  Say Y to enable Xiaomi Redmi Note 10 Pro (K6/sweet) specific
 	  modifications.
 
+config K9A_CHARGE
+	bool "Xiaomi Mi 11 Lite (courbet) charging"
+	depends on MACH_XIAOMI_COURBET && !K6_CHARGE
+	depends on QPNP_QG && QPNP_SMB5 && BATT_VERIFY_BY_DS28E16
+	depends on BQ2597X_CHARGE_PUMP=y
+	help
+	  Use the K9A battery profiles and charge pump calibration.
+
 source "drivers/power/supply/qcom/Kconfig"
 source "drivers/power/supply/maxim/Kconfig"
 source "drivers/power/supply/ti/Kconfig"
