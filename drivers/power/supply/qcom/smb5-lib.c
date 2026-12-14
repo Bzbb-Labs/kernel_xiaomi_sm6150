@@ -1411,6 +1411,20 @@ void smblib_rerun_apsd(struct smb_charger *chg)
 		smblib_err(chg, "Couldn't re-run APSD rc=%d\n", rc);
 }
 
+#define REVERSE_BOOST_START_MS		300
+#define REVERSE_BOOST_RECHECK_MS	100
+#define REVERSE_BOOST_SUSPEND_MS	250
+#define REVERSE_BOOST_MIN_IBAT_UA	100000
+#define REVERSE_BOOST_MAX_IBUS_UA	200000
+
+static bool smblib_monitor_reverse_boost(struct smb_charger *chg)
+{
+	return chg->reverse_boost_wa &&
+		(chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP_3 ||
+		 chg->real_charger_type == POWER_SUPPLY_TYPE_USB_HVDCP_3P5 ||
+		 chg->pd_active == POWER_SUPPLY_PD_PPS_ACTIVE);
+}
+
 static const struct apsd_result *smblib_update_usb_type(struct smb_charger *chg)
 {
 	const struct apsd_result *apsd_result = smblib_get_apsd_result(chg);
@@ -1434,6 +1448,10 @@ static const struct apsd_result *smblib_update_usb_type(struct smb_charger *chg)
 			chg->usb_psy_desc.type = apsd_result->pst;
 		}
 	}
+
+	if (smblib_monitor_reverse_boost(chg))
+		schedule_delayed_work(&chg->reverse_boost_work,
+				msecs_to_jiffies(REVERSE_BOOST_START_MS));
 
 	smblib_dbg(chg, PR_MISC, "APSD=%s PD=%d QC3P5=%d\n",
 			apsd_result->name, chg->pd_active, chg->qc3p5_detected);
@@ -6716,6 +6734,71 @@ static void smblib_micro_usb_plugin(struct smb_charger *chg, bool vbus_rising)
 	}
 }
 
+static bool smblib_reverse_boost_detected(struct smb_charger *chg)
+{
+	union power_supply_propval val;
+	u8 stat;
+
+	if (smblib_read(chg, AICL_STATUS_REG, &stat) < 0 || !(stat & ICL_MIN_BIT))
+		return false;
+	if (smblib_read(chg, TYPE_C_SENSOR_SM_STATUS_REG, &stat) < 0 ||
+	    (stat & VBUS_VSAFE5V_BIT))
+		return false;
+	if (!chg->cp_psy)
+		chg->cp_psy = power_supply_get_by_name("bq2597x-standalone");
+	if (!chg->cp_psy || !chg->bms_psy || !chg->usb_psy)
+		return false;
+	if (power_supply_get_property(chg->cp_psy,
+			POWER_SUPPLY_PROP_CHARGING_ENABLED, &val) < 0 || val.intval)
+		return false;
+	if (power_supply_get_property(chg->bms_psy,
+			POWER_SUPPLY_PROP_CURRENT_NOW, &val) < 0 ||
+	    val.intval <= REVERSE_BOOST_MIN_IBAT_UA)
+		return false;
+	if (power_supply_get_property(chg->usb_psy,
+			POWER_SUPPLY_PROP_INPUT_CURRENT_NOW, &val) < 0)
+		return false;
+	return val.intval < REVERSE_BOOST_MAX_IBUS_UA;
+}
+
+static void smblib_reverse_boost_work(struct work_struct *work)
+{
+	struct smb_charger *chg = container_of(work, struct smb_charger,
+					      reverse_boost_work.work);
+	union power_supply_propval present;
+	bool detected;
+
+	if (!smblib_monitor_reverse_boost(chg) ||
+	    smblib_get_prop_usb_present(chg, &present) < 0 || !present.intval) {
+		chg->reverse_boost_pending = false;
+		return;
+	}
+
+	detected = smblib_reverse_boost_detected(chg);
+	if (detected && chg->reverse_boost_pending) {
+		chg->reverse_boost_pending = false;
+		if (!vote(chg->usb_icl_votable, REVERSE_BOOST_VOTER, true, 0))
+			msleep(REVERSE_BOOST_SUSPEND_MS);
+		vote(chg->usb_icl_votable, REVERSE_BOOST_VOTER, false, 0);
+		return;
+	}
+	chg->reverse_boost_pending = detected;
+	schedule_delayed_work(&chg->reverse_boost_work,
+			msecs_to_jiffies(REVERSE_BOOST_RECHECK_MS));
+}
+
+static void smblib_update_reverse_boost(struct smb_charger *chg, bool present)
+{
+	if (!chg->reverse_boost_wa)
+		return;
+
+	cancel_delayed_work_sync(&chg->reverse_boost_work);
+	chg->reverse_boost_pending = false;
+	if (present && smblib_monitor_reverse_boost(chg))
+		schedule_delayed_work(&chg->reverse_boost_work,
+				msecs_to_jiffies(REVERSE_BOOST_START_MS));
+}
+
 static void typec_src_removal(struct smb_charger *chg);
 void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 {
@@ -6732,6 +6815,7 @@ void smblib_usb_plugin_hard_reset_locked(struct smb_charger *chg)
 	}
 
 	vbus_rising = (bool)(stat & USBIN_PLUGIN_RT_STS_BIT);
+	smblib_update_reverse_boost(chg, vbus_rising);
 
 	if (vbus_rising) {
 		/* hold chg_awake wakeup source when charger is present */
@@ -6796,6 +6880,7 @@ void smblib_usb_plugin_locked(struct smb_charger *chg)
 	}
 
 	vbus_rising = (bool)(stat & USBIN_PLUGIN_RT_STS_BIT);
+	smblib_update_reverse_boost(chg, vbus_rising);
 	smblib_set_opt_switcher_freq(chg, vbus_rising ? chg->chg_freq.freq_5V :
 						chg->chg_freq.freq_removal);
 
@@ -9988,6 +10073,8 @@ int smblib_init(struct smb_charger *chg)
 	INIT_WORK(&chg->batt_verify_update_work, smblib_batt_verify_update_work);
 	INIT_DELAYED_WORK(&chg->raise_qc3_vbus_work, smblib_raise_qc3_vbus_work);
 	INIT_DELAYED_WORK(&chg->charger_type_recheck, smblib_charger_type_recheck);
+	if (chg->reverse_boost_wa)
+		INIT_DELAYED_WORK(&chg->reverse_boost_work, smblib_reverse_boost_work);
 	INIT_DELAYED_WORK(&chg->status_report_work, smblib_status_report_work);
 	INIT_DELAYED_WORK(&chg->six_pin_batt_step_chg_work,
 					smblib_six_pin_batt_step_chg_work);
@@ -10175,6 +10262,7 @@ int smblib_deinit(struct smb_charger *chg)
 		cancel_work_sync(&chg->batt_verify_update_work);
 		cancel_delayed_work_sync(&chg->raise_qc3_vbus_work);
 		cancel_delayed_work_sync(&chg->charger_type_recheck);
+		smblib_update_reverse_boost(chg, false);
 		cancel_delayed_work_sync(&chg->status_report_work);
 		cancel_delayed_work_sync(&chg->cc_un_compliant_charge_work);
 		if (chg->reg_dump_enable) {

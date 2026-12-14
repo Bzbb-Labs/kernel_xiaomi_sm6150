@@ -55,6 +55,7 @@ enum print_reason {
 #define THERMAL_DAEMON_VOTER		"THERMAL_DAEMON_VOTER"
 #define DIE_TEMP_VOTER			"DIE_TEMP_VOTER"
 #define BOOST_BACK_VOTER		"BOOST_BACK_VOTER"
+#define REVERSE_BOOST_VOTER		"REVERSE_BOOST_VOTER"
 #define MICRO_USB_VOTER			"MICRO_USB_VOTER"
 #define DEBUG_BOARD_VOTER		"DEBUG_BOARD_VOTER"
 #define PD_SUSPEND_SUPPORTED_VOTER	"PD_SUSPEND_SUPPORTED_VOTER"
@@ -637,6 +638,7 @@ struct smb_charger {
 	struct delayed_work	lpd_ra_open_work;
 	struct delayed_work	lpd_detach_work;
 	struct delayed_work	charger_type_recheck;
+	struct delayed_work	reverse_boost_work;
 	struct delayed_work	cc_un_compliant_charge_work;
 	struct delayed_work	thermal_regulation_work;
 	struct delayed_work	conn_therm_work;
@@ -892,6 +894,8 @@ struct smb_charger {
 	int 			qc3p5_power_limit_w;
 
 	bool			pps_fcc_therm_work_disabled;
+	bool			reverse_boost_wa;
+	bool			reverse_boost_pending;
 };
 
 enum quick_charge_type {
