@@ -3243,12 +3243,9 @@ static int qg_notifier_cb(struct notifier_block *nb,
 		 */
 		pm_stay_awake(chip->dev);
 		schedule_work(&chip->qg_status_change_work);
-		if ((strcmp(psy->desc->name, "usb") == 0)){
-			if (chip->qg_psy)
-			{
-				power_supply_changed(chip->qg_psy);
-			}
-		}
+		if (!IS_ENABLED(CONFIG_K9A_CHARGE) && chip->qg_psy &&
+		    !strcmp(psy->desc->name, "usb"))
+			power_supply_changed(chip->qg_psy);
 	}
 
 	return NOTIFY_OK;
@@ -3507,6 +3504,9 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 	struct device_node *node = chip->dev->of_node;
 	struct device_node *profile_node;
 	int rc, tuple_len, len, i = 0;
+#ifdef CONFIG_K9A_CHARGE
+	const char *k9a_type = "K9A_cosmx_4250mah";
+#endif
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
 	union power_supply_propval pval = {0, };
 	if (!chip->dt.qg_page0_unused) {
@@ -3518,7 +3518,10 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 	int avail_age_level = 0;
 #endif
 
-	chip->batt_node = of_find_node_by_name(node, "qcom,battery-data");
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		chip->batt_node = of_parse_phandle(node, "qcom,battery-data", 0);
+	else
+		chip->batt_node = of_find_node_by_name(node, "qcom,battery-data");
 	if (!chip->batt_node) {
 		pr_err("Batterydata not available\n");
 		return -ENXIO;
@@ -3545,10 +3548,20 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 							chip->batt_id_ohm / 1000, "K6_nvt_5020mah");
 			chip->profile_judge_done = true;
 		}
-
-#endif
-
-#ifndef CONFIG_K6_CHARGE
+#elif defined(CONFIG_K9A_CHARGE)
+		if (pval.intval == true) {
+			rc = power_supply_get_property(chip->max_verify_psy,
+					POWER_SUPPLY_PROP_PAGE0_DATA, &pval);
+			if (rc >= 0 && (pval.arrayval[0] == 'S' ||
+					pval.arrayval[0] == 'X'))
+				k9a_type = "K9A_sunwoda_4250mah";
+		}
+		profile_node = of_batterydata_get_best_profile(chip->batt_node,
+				chip->batt_id_ohm / 1000, k9a_type);
+		if (IS_ERR_OR_NULL(profile_node))
+			return profile_node ? PTR_ERR(profile_node) : -ENODATA;
+		chip->profile_judge_done = true;
+#else
 		// the battery is xiaomi's batt; FC code, custom id
 		if (pval.intval == true) {
 			rc = power_supply_get_property(chip->max_verify_psy,
@@ -5625,12 +5638,9 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 	}
 
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
-	if (!chip->dt.qg_page0_unused) {
-		if (chip->profile_judge_done == false) {
-			schedule_delayed_work(&chip->profile_load_work,
-						msecs_to_jiffies(0));
-		}
-	}
+	if (!IS_ENABLED(CONFIG_K9A_CHARGE) && !chip->dt.qg_page0_unused &&
+	    !chip->profile_judge_done)
+		schedule_delayed_work(&chip->profile_load_work, 0);
 #endif
 
 	rc = qg_register_device(chip);
