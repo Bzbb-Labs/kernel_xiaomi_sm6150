@@ -37,7 +37,6 @@
 int core_module_prob_sate = CORE_MODULE_UNPROBED;
 struct goodix_module goodix_modules;
 struct goodix_ts_core *goodix_core_data;
-extern char *saved_command_line;
 
 
 static int goodix_send_ic_config(struct goodix_ts_core *cd, int type);
@@ -3137,64 +3136,33 @@ static struct platform_driver goodix_ts_driver = {
 	.id_table = ts_core_ids,
 };
 
-static int get_dsi_display0(u8 *display0)
+static bool goodix_panel_present(void)
 {
-	char *ptr_display0 = (char *)strnstr(saved_command_line, "msm_drm.dsi_display0=mdss_dsi_k9a_", strlen(saved_command_line));
-
-	if (ptr_display0) {
-		memcpy(display0, (ptr_display0 + strlen("msm_drm.dsi_display0=mdss_dsi_k9a_")), 2);
-		ts_info("display0 is %s", display0);
-		return 0;
-	} else
-		return -EINVAL;
-}
-
-static int check_touch_ic(void)
-{
-	char display0[5] = {'\0'};
-	int ret = -1;
-	ret =  get_dsi_display0(display0);
-	if (ret) {
-		ts_err("get dsi_display0 failed!");
-		return -EINVAL;
-	}
-
-	if (!strncmp(display0, "36", strlen("36"))) {
-		ts_info("goodix ic");
-		return 36;
-	} else if (!strncmp(display0, "42", strlen("42"))) {
-		ts_info("focal ic");
-		return 42;
-	} else {
-		ts_info("unknow ic");
-		return 0;
-	}
+	return strstr(saved_command_line, "msm_drm.dsi_display0=mdss_dsi_k9a_36_") != NULL;
 }
 
 static int __init goodix_ts_core_init(void)
 {
-	int ret = 0;
-	int touch_ic = -1;
+	int ret;
 
-	ts_info("Core layer init:%s", GOODIX_DRIVER_VERSION);
-	touch_ic = check_touch_ic();
-	if (touch_ic != 36 && touch_ic != 0)
+	if (!goodix_panel_present())
 		return 0;
 
+	ts_info("Core layer init:%s", GOODIX_DRIVER_VERSION);
 	ret = goodix_bus_init();
 	if (ret) {
 		ts_err("failed add bus driver");
 		return ret;
 	}
-	return platform_driver_register(&goodix_ts_driver);
+	ret = platform_driver_register(&goodix_ts_driver);
+	if (ret)
+		goodix_bus_exit();
+	return ret;
 }
 
 static void __exit goodix_ts_core_exit(void)
 {
-	int touch_ic = -1;
-
-	touch_ic = check_touch_ic();
-	if (touch_ic != 36 && touch_ic != 0)
+	if (!goodix_panel_present())
 		return;
 	ts_info("Core layer exit");
 	platform_driver_unregister(&goodix_ts_driver);

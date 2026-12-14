@@ -581,6 +581,9 @@ static int __init goodix_tools_init(void)
 {
 	int ret;
 
+	if (!goodix_get_default_kobj())
+		return -ENODEV;
+
 	goodix_tools_dev = kzalloc(sizeof(struct goodix_tools_dev), GFP_KERNEL);
 	if (goodix_tools_dev == NULL) {
 		ts_err("Memory allco err");

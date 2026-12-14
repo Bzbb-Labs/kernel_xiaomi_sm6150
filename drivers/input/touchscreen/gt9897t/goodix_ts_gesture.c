@@ -304,10 +304,8 @@ static int __init goodix_gsx_gesture_init(void)
 	struct kobject *def_kobj = goodix_get_default_kobj();
 	struct kobj_type *def_kobj_type = goodix_get_default_ktype();
 
-	if (!def_kobj || !def_kobj_type) {
-		ts_err("can't get default kobj or default_kobj_type, exit!");
-		return -EIO;
-	}
+	if (!def_kobj || !def_kobj_type)
+		return -ENODEV;
 
 	ts_info("gesture module init");
 	gsx_gesture = kzalloc(sizeof(struct gesture_module), GFP_KERNEL);
