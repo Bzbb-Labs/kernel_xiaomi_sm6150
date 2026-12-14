@@ -57,7 +57,7 @@ jobs:
       - name: 📥 Setup KernelSU
         if: ${{ inputs.ksu == 'ksu' }}
         run: |
-          curl -LSs "https://raw.githubusercontent.com/Bzbb-Labs/KernelSU/refs/heads/main/kernel/setup.sh" | bash -s main
+          curl -LSs "https://raw.githubusercontent.com/MasMasBertelur/KernelSU/refs/heads/main/kernel/setup.sh" | bash -s main
 
       - name: 🛠️ Build Kernel via fly script
         env:
