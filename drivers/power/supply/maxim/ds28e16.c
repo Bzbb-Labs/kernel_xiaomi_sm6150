@@ -31,6 +31,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/regmap.h>
 #include <linux/random.h>
+#include <linux/mutex.h>
 
 #define ds_info	pr_err
 #define ds_dbg	pr_err
@@ -57,6 +58,8 @@ struct ds28e16_data {
 };
 
 unsigned int attr_trytimes = 1;
+
+static DEFINE_MUTEX(ds28e16_bus_lock);
 
 unsigned char session_seed[32] = {
 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
@@ -129,7 +132,7 @@ unsigned char crc_low_first(unsigned char *ptr, unsigned char len)
 	return (crc);
 }
 
-short Read_RomID(unsigned char *RomID)
+static short __Read_RomID(unsigned char *RomID)
 {
 	unsigned char i;
 	unsigned char crc = 0x00;
@@ -175,6 +178,19 @@ short Read_RomID(unsigned char *RomID)
 	}
 }
 
+short Read_RomID(unsigned char *RomID)
+{
+	short ret;
+
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_lock(&ds28e16_bus_lock);
+	ret = __Read_RomID(RomID);
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_unlock(&ds28e16_bus_lock);
+
+	return ret;
+}
+
 unsigned short docrc16(unsigned short data)
 {
 	data = (data ^ (CRC16 & 0xff)) & 0xff;
@@ -191,7 +207,7 @@ unsigned short docrc16(unsigned short data)
 	return CRC16;
 }
 
-int DS28E16_standard_cmd_flow(unsigned char *write_buf, int delay_ms,
+static int __DS28E16_standard_cmd_flow(unsigned char *write_buf, int delay_ms,
 unsigned char *read_buf, int *read_len, int write_len)
 {
 	unsigned char buf[128];
@@ -222,7 +238,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 	if ((ow_reset()) != 0) {
 		ds_err("Failed to reset ds28e16!\n");
 		ow_reset();
-		return ERROR_NO_DEVICE;
+		return DS_FALSE;
 	}
 
 	write_byte(CMD_SKIP_ROM);
@@ -286,6 +302,21 @@ unsigned char *read_buf, int *read_len, int write_len)
 	return DS_TRUE;
 }
 
+int DS28E16_standard_cmd_flow(unsigned char *write_buf, int delay_ms,
+unsigned char *read_buf, int *read_len, int write_len)
+{
+	int ret;
+
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_lock(&ds28e16_bus_lock);
+	ret = __DS28E16_standard_cmd_flow(write_buf, delay_ms, read_buf,
+					read_len, write_len);
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_unlock(&ds28e16_bus_lock);
+
+	return ret;
+}
+
 //--------------------------------------------------------------------------
 /// 'Read Status' command
 ///
@@ -338,7 +369,6 @@ int DS28E16_cmd_readStatus(unsigned char *data)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -447,7 +477,6 @@ int DS28E16_cmd_readMemory(int pg, unsigned char *data)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -526,7 +555,6 @@ int DS28E16_cmd_writeMemory(int pg, unsigned char *data)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -567,7 +595,6 @@ int DS28E16_cmd_decrementCounter(void)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -620,7 +647,6 @@ int DS28E16_cmd_setPageProtection(int page, unsigned char prot)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -662,7 +688,6 @@ int DS28E16_cmd_device_disable(int op, unsigned char *password)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -740,7 +765,6 @@ unsigned char *challenge, unsigned char *hmac)
 		}
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -801,7 +825,6 @@ int pg, unsigned char *partial)
 			return DS_TRUE;
 	}
 
-	ow_reset();
 	return DS_FALSE;
 }
 
@@ -825,13 +848,11 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 		if (ds28el16_get_page_status_retry(status_chip) == DS_TRUE) {
 			MANID[0] = status_chip[4];
 		} else {
-			ow_reset();
 			return ERROR_R_STATUS;
 		}
 
 #ifndef CONFIG_K6_CHARGE
 		if (ds28el16_Read_RomID_retry(mi_romid) != DS_TRUE) {
-			ow_reset();
 			return ERROR_R_ROMID;
 		}
 #endif
@@ -839,7 +860,6 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 
 #ifdef CONFIG_K6_CHARGE
 	if (ds28el16_Read_RomID_retry(mi_romid) != DS_TRUE) {
-		ow_reset();
 		return ERROR_R_ROMID;
 	}
 #endif
@@ -849,7 +869,6 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	bdconst, S_Secret_PageNum, Secret_Seeds);
 	if (flag == DS_FALSE) {
 		ds_err("DS28E16_cmd_computeS_Secret error");
-		ow_reset();
 		return ERROR_S_SECRET;
 	}
 
@@ -858,7 +877,6 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	PageNum, Challenge, MAC_Read_Value);
 	if (flag == DS_FALSE) {
 		ds_err("DS28E16_cmd_computeReadPageAuthentication error");
-		ow_reset();
 		return ERROR_COMPUTE_MAC;
 	}
 
@@ -912,7 +930,6 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	flag = ds28el16_get_page_data_retry(PageNum, PageData);
 	if (flag != DS_TRUE) {
 		ds_err("DS28E16_cmd_readMemory error");
-		ow_reset();
 		return ERROR_R_PAGEDATA;
 	}
 
@@ -1188,7 +1205,7 @@ static enum power_supply_property verify_props[] = {
 static int verify_get_property(struct power_supply *psy, enum power_supply_property psp,
 					union power_supply_propval *val)
 {
-	int ret;
+	int ret = 0;
 	unsigned char buf[50];
 #ifdef CONFIG_K6_CHARGE
 	struct ds28e16_data *data = power_supply_get_drvdata(psy);
@@ -1213,15 +1230,14 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 		break;
 	case POWER_SUPPLY_PROP_AUTHEN_RESULT:
 #ifdef CONFIG_K6_CHARGE
-		if (data->batt_verified == DS_TRUE)
+		val->intval = data->batt_verified == DS_TRUE;
+#elif defined(CONFIG_K9A_CHARGE)
+		val->intval = READ_ONCE(mi_auth_result) == DS_TRUE;
 #else
 		ret = AuthenticateDS28E16(auth_ANON, auth_BDCONST, 0,
 			pagenumber, challenge, session_seed, S_secret);
-		if (ret == DS_TRUE)
+		val->intval = ret == DS_TRUE;
 #endif
-			val->intval = true;
-		else
-			val->intval = false;
 		break;
 	case POWER_SUPPLY_PROP_PAGENUMBER:
 		val->intval = pagenumber;
@@ -1430,11 +1446,6 @@ static int verify_psy_register(struct ds28e16_data *ds)
 	return 0;
 }
 
-
-static void verify_psy_unregister(struct ds28e16_data *ds)
-{
-	power_supply_unregister(ds->verify_psy);
-}
 
 // parse dts
 static int ds28e16_parse_dt(struct device *dev,
@@ -1898,16 +1909,18 @@ static int authentic_period_ms = 5000;
 int retry_authentic;
 static void authentic_work(struct work_struct *work)
 {
-	int rc;
-	union power_supply_propval pval = {0,};
+	int result;
 
 	struct ds28e16_data *ds28e16_data = container_of(work,
 				struct ds28e16_data,
 				authentic_work.work);
 
-	rc = power_supply_get_property(ds28e16_data->verify_psy,
-					POWER_SUPPLY_PROP_AUTHEN_RESULT, &pval);
-	if (pval.intval != true) {
+	result = AuthenticateDS28E16(auth_ANON, auth_BDCONST, 0,
+			pagenumber, challenge, session_seed, S_secret);
+#ifdef CONFIG_K9A_CHARGE
+	WRITE_ONCE(mi_auth_result, result);
+#endif
+	if (result != DS_TRUE) {
 		retry_authentic++;
 		if (retry_authentic < AUTHENTIC_COUNT_MAX) {
 			ds_log("battery authentic work begin to restart, retry = %d\n", retry_authentic);
@@ -1916,18 +1929,22 @@ static void authentic_work(struct work_struct *work)
 		}
 
 		if (retry_authentic == AUTHENTIC_COUNT_MAX) {
-			ds_log("authentic result is %d\n", pval.intval);
+			ds_log("authentic result is %d\n", result);
 		}
 	} else {
-		ds_log("authentic result is %d\n", pval.intval);
+		ds_log("authentic result is %d\n", result);
 	}
+#ifdef CONFIG_K9A_CHARGE
+	if (result == DS_TRUE || retry_authentic == AUTHENTIC_COUNT_MAX)
+		power_supply_changed(ds28e16_data->verify_psy);
+#endif
 }
 #endif
 static int ds28e16_probe(struct platform_device *pdev)
 {
 	int retval = 0;
 	struct ds28e16_data *ds28e16_data;
-#ifndef CONFIG_K6_CHARGE
+#if !defined(CONFIG_K6_CHARGE) && !defined(CONFIG_K9A_CHARGE)
 	union power_supply_propval b_val = {0,};
 #endif
 
@@ -1938,6 +1955,11 @@ static int ds28e16_probe(struct platform_device *pdev)
 
 	if (!pdev->dev.of_node || !of_device_is_available(pdev->dev.of_node))
 		return -ENODEV;
+
+#ifdef CONFIG_K9A_CHARGE
+	if (!onewire_gpio_get_status())
+		return -EPROBE_DEFER;
+#endif
 
 	if (pdev->dev.of_node) {
 		ds28e16_data = devm_kzalloc(&pdev->dev,
@@ -1967,7 +1989,6 @@ static int ds28e16_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, ds28e16_data);
 #ifdef CONFIG_K6_CHARGE
 	INIT_DELAYED_WORK(&ds28e16_data->battery_verify_work, battery_verify);
-	schedule_delayed_work(&ds28e16_data->battery_verify_work, msecs_to_jiffies(0));
 #else
 	INIT_DELAYED_WORK(&ds28e16_data->authentic_work, authentic_work);
 #endif
@@ -1984,7 +2005,12 @@ static int ds28e16_probe(struct platform_device *pdev)
 		goto ds28e16_create_group_err;
 	}
 
-#ifndef CONFIG_K6_CHARGE
+#ifdef CONFIG_K6_CHARGE
+	schedule_delayed_work(&ds28e16_data->battery_verify_work, 0);
+#elif defined(CONFIG_K9A_CHARGE)
+	retry_authentic = 0;
+	schedule_delayed_work(&ds28e16_data->authentic_work, 0);
+#else
 	retval = power_supply_get_property(ds28e16_data->verify_psy,
 					POWER_SUPPLY_PROP_AUTHEN_RESULT, &b_val);
 	if (b_val.intval != true) {
@@ -1999,7 +2025,6 @@ ds28e16_create_group_err:
 ds28e16_psy_register_err:
 dev_set_drvdata(ds28e16_data->dev, NULL);
 ds28e16_parse_dt_err:
-	kfree(ds28e16_data);
 	return retval;
 }
 
@@ -2007,8 +2032,12 @@ static int ds28e16_remove(struct platform_device *pdev)
 {
 	struct ds28e16_data *ds28e16_data = platform_get_drvdata(pdev);
 
-	verify_psy_unregister(ds28e16_data);
-	kfree(ds28e16_data);
+#ifdef CONFIG_K6_CHARGE
+	cancel_delayed_work_sync(&ds28e16_data->battery_verify_work);
+#else
+	cancel_delayed_work_sync(&ds28e16_data->authentic_work);
+#endif
+	sysfs_remove_group(&ds28e16_data->dev->kobj, &ds_attr_group);
 	return 0;
 }
 
