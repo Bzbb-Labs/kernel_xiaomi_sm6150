@@ -3233,6 +3233,14 @@ static int qg_notifier_cb(struct notifier_block *nb,
 	if (event != PSY_EVENT_PROP_CHANGED)
 		return NOTIFY_OK;
 
+#ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+	if (!strcmp(psy->desc->name, "batt_verify")) {
+		if (chip->qg_psy)
+			power_supply_changed(chip->qg_psy);
+		return NOTIFY_OK;
+	}
+#endif
+
 	if (work_pending(&chip->qg_status_change_work))
 		return NOTIFY_OK;
 
