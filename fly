@@ -11,7 +11,7 @@ KERNEL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DEVICE="courbet"
 DEVICE_NAME="Xiaomi Mi 11 Lite"
-KNAME="Mishiranu"
+KNAME="Franxx-core"
 
 # Automatically detect build variant
 VAR="${BRANCH_NAME:+${BRANCH_NAME^^}}"
