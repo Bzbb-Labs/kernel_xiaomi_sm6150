@@ -3841,6 +3841,7 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc,
 	long nr_to_scan;
 	int swappiness = get_swappiness(lruvec, sc);
 	struct mem_cgroup *memcg = lruvec_memcg(lruvec);
+	enum mem_cgroup_protection protection = mem_cgroup_protected(NULL, memcg);
 	DEFINE_MAX_SEQ(lruvec);
 	DEFINE_MIN_SEQ(lruvec);
 
@@ -3861,10 +3862,11 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc,
 	if (!mem_cgroup_online(memcg))
 		nr_to_scan++;
 
-	if (nr_to_scan && need_aging &&
-	    (mem_cgroup_protected(NULL, memcg) == MEMCG_PROT_NONE ||
-	     sc->memcg_low_reclaim))
-		try_to_inc_max_seq(lruvec, max_seq, sc, swappiness, false);
+	if (nr_to_scan && need_aging) {
+		if (protection == MEMCG_PROT_NONE ||
+		    (protection == MEMCG_PROT_LOW && sc->memcg_low_reclaim))
+			try_to_inc_max_seq(lruvec, max_seq, sc, swappiness, false);
+	}
 
 	return true;
 }
