@@ -50,13 +50,6 @@
 #define PANEL_ORIENTATION_DEGREE_180	2	/* anticlockwise 180 degrees */
 #define PANEL_ORIENTATION_DEGREE_270	3	/* anticlockwise 270 degrees */
 
-/*
- * How long the panel may stay silent after a frame was lost before the
- * remaining contacts are treated as stuck.  A finger that is still down
- * keeps streaming frames, so a held contact never hits this timeout.
- */
-#define GOODIX_LOST_REPORT_MS		50
-
 extern int goodix_i2c_write(struct goodix_ts_device *dev, unsigned int reg, unsigned char *data, unsigned int len);
 static int goodix_ts_remove(struct platform_device *pdev);
 int goodix_start_later_init(struct goodix_ts_core *ts_core);
@@ -362,7 +355,6 @@ static int goodix_debugfs_init(void)
 	goodix_dbg.dentry = r_b;
 
 exit:
-	kfree(goodix_dbg.buf.data);
 	return 0;
 }
 
@@ -1247,10 +1239,8 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 
 #ifdef CONFIG_PM
 	if(core_data->tp_pm_suspend) {
-		/* hold wakeup until resume completes */
-		pm_wakeup_event(&core_data->pdev->dev, 1000);
 		ts_info("device in suspend, wait to resume");
-		r = wait_for_completion_timeout(&core_data->pm_resume_completion, msecs_to_jiffies(1000));
+		r = wait_for_completion_timeout(&core_data->pm_resume_completion, msecs_to_jiffies(300));
 		if(!r) {
 			ts_err("system can't finished resuming procedure");
 		}
@@ -1273,34 +1263,7 @@ static irqreturn_t goodix_ts_threadirq_func(int irq, void *data)
 
 	/* read touch data from touch device */
 	r = ts_dev->hw_ops->event_handler(ts_dev, ts_event);
-	if (unlikely(r < 0)) {
-		/*
-		 * A touch frame that cannot be parsed (checksum error or
-		 * aborted i2c transfer) is dropped.  When the dropped frame
-		 * carried the final release, the contact stays down and the
-		 * input stack keeps seeing a held touch.
-		 *
-		 * Do not tear the contacts down right here: a spurious
-		 * interrupt also reaches this path, and a contact that is
-		 * actively used (an analog stick, a long press) must not be
-		 * dropped because of one bad read.  Retry once, then arm a
-		 * watchdog that only releases when the panel stays silent
-		 * afterwards, which is the actual symptom of a lost release.
-		 */
-		if (core_data->event_status & GOODIX_TOUCH_EVENT) {
-			r = ts_dev->hw_ops->event_handler(ts_dev, ts_event);
-			if (unlikely(r < 0) && core_data->touch_id &&
-			    !atomic_xchg(&core_data->report_lost, 1))
-				schedule_delayed_work(
-					&core_data->lost_report_work,
-					msecs_to_jiffies(GOODIX_LOST_REPORT_MS));
-		}
-	}
-
 	if (likely(r >= 0)) {
-		/* a fresh frame arrived, the panel is still alive */
-		atomic_set(&core_data->report_lost, 0);
-		cancel_delayed_work(&core_data->lost_report_work);
 		if (ts_event->event_type == EVENT_TOUCH) {
 			/* report touch */
 			goodix_ts_report_finger(core_data->input_dev,
@@ -1773,16 +1736,6 @@ static void goodix_ts_esd_work(struct work_struct *work)
 	if (hw_ops->check_hw)
 		r = hw_ops->check_hw(core->ts_dev);
 	if (r < 0) {
-		bool irq_was_enabled = atomic_read(&core->irq_enabled);
-
-		/*
-		 * The recovery below power cycles the controller and pulls
-		 * the reset line, just like resume does.  Keep the threaded
-		 * IRQ from starting an I2C transfer while the chip is held
-		 * in reset, and restore the previous IRQ state afterwards.
-		 */
-		if (irq_was_enabled)
-			goodix_ts_irq_enable(core, false);
 		goodix_ts_power_off(core);
 		goodix_ts_power_on(core);
 		if (hw_ops->reset)
@@ -1793,8 +1746,6 @@ static void goodix_ts_esd_work(struct work_struct *work)
 					&data, 1);
 		if (r < 0)
 			ts_err("failed init dynamic esd");
-		if (irq_was_enabled)
-			goodix_ts_irq_enable(core, true);
 	} else {
 		/*init dynamic esd*/
 		r = hw_ops->write_trans(core->ts_dev,
@@ -1926,32 +1877,6 @@ static void goodix_ts_release_connects(struct goodix_ts_core *core_data)
 	ts_info("release all finger!");
 }
 
-/*
- * Runs when a touch frame was lost and no further frame arrived in
- * GOODIX_LOST_REPORT_MS.  Any frame that does arrive cancels the work, so
- * only a contact whose release was really lost is released here.
- */
-static void goodix_ts_lost_report_work(struct work_struct *work)
-{
-	struct goodix_ts_core *core_data = container_of(work,
-			struct goodix_ts_core, lost_report_work.work);
-	struct goodix_ts_device *ts_dev = core_data->ts_dev;
-
-	if (atomic_read(&core_data->suspended))
-		return;
-
-	if (!atomic_xchg(&core_data->report_lost, 0))
-		return;
-
-	mutex_lock(&ts_dev->report_mutex);
-	if (core_data->touch_id) {
-		ts_err("touch report lost, releasing stuck contacts");
-		core_data->touch_id = 0;
-		goodix_ts_release_connects(core_data);
-	}
-	mutex_unlock(&ts_dev->report_mutex);
-}
-
 /**
  * goodix_ts_suspend - Touchscreen suspend function
  * Called by PM/FB/EARLYSUSPEN module to put the device to  sleep
@@ -2050,7 +1975,6 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
 	goodix_ts_power_off(core_data);
 
 out:
-	cancel_delayed_work_sync(&core_data->lost_report_work);
 	goodix_ts_release_connects(core_data);
 	mutex_unlock(&core_data->work_stat);
 	ts_info("Suspend end");
@@ -2111,14 +2035,6 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 #endif
 
 	atomic_set(&core_data->suspended, 0);
-	/*
-	 * Quiesce the threaded IRQ before pulling the reset line.  With the
-	 * gesture module armed the interrupt stays enabled across suspend, so
-	 * a pending touch or gesture frame can still be in the middle of an
-	 * I2C read when the reset line goes low, which times out on the GENI
-	 * controller and stalls the resume path by a retry interval.
-	 */
-	goodix_ts_irq_enable(core_data, false);
 	/* resume device */
 	if (ts_dev && ts_dev->hw_ops->resume)
 		ts_dev->hw_ops->resume(ts_dev);
@@ -2143,6 +2059,8 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	}
 	mutex_unlock(&goodix_modules.mutex);
 
+	goodix_ts_irq_enable(core_data, true);
+
 	/*
 	 * notify resume event, inform the esd protector
 	 * and charger detector to turn on the work
@@ -2150,7 +2068,6 @@ static int goodix_ts_resume(struct goodix_ts_core *core_data)
 	ts_info("try notify resume");
 	goodix_ts_blocking_notify(NOTIFY_RESUME, NULL);
 out:
-	goodix_ts_irq_enable(core_data, true);
 	mutex_unlock(&core_data->work_stat);
 	ts_info("Resume end");
 	return 0;
@@ -2271,12 +2188,13 @@ int goodix_ts_msm_drm_notifier_callback(struct notifier_block *self,
 		blank = *(int *)(msm_drm_event->data);
 		flush_workqueue(core_data->event_wq);
 		if (event == MSM_DRM_EVENT_BLANK && blank == MSM_DRM_BLANK_UNBLANK) {
-			ts_debug("notifier tp event:%d, code:%d.", event, blank);
-			ts_debug("touchpanel resume");
+			ts_notice("notifier tp event:%d, code:%d.", event, blank);
+			ts_info("touchpanel resume");
 			queue_work(core_data->event_wq, &core_data->resume_work);
-		} else if (event == MSM_DRM_EVENT_BLANK && blank == MSM_DRM_BLANK_POWERDOWN) {
-			ts_debug("notifier tp event:%d, code:%d.", event, blank);
-			ts_debug("touchpanel suspend by %s", blank == MSM_DRM_BLANK_POWERDOWN ? "blank" : "doze");
+		} else if (event == MSM_DRM_EVENT_BLANK && (blank == MSM_DRM_BLANK_POWERDOWN ||
+			blank == MSM_DRM_BLANK_LP1 || blank == MSM_DRM_BLANK_LP2)) {
+			ts_notice("notifier tp event:%d, code:%d.", event, blank);
+			ts_info("touchpanel suspend by %s", blank == MSM_DRM_BLANK_POWERDOWN ? "blank" : "doze");
 			queue_work(core_data->event_wq, &core_data->suspend_work);
 		}
 	}
@@ -2915,11 +2833,6 @@ static int gtp_set_cur_value(int gtp_mode, int gtp_value)
 	int ret = 0;
 	ts_info("mode:%d, value:%d", gtp_mode, gtp_value);
 
-	if (gtp_mode >= Touch_Mode_NUM) {
-		ts_err("gtp mode is error:%d", gtp_mode);
-		return -EINVAL;
-	}
-
 	if (gtp_mode == Touch_Doubletap_Mode && goodix_core_data && gtp_value >= 0) {
 		goodix_core_data->double_wakeup = gtp_value;
 		queue_work(goodix_core_data->touch_gesture_wq, &goodix_core_data->gesture_work);
@@ -2960,7 +2873,10 @@ static int gtp_set_cur_value(int gtp_mode, int gtp_value)
 	}
 
 	xiaomi_touch_interfaces.touch_mode[gtp_mode][SET_CUR_VALUE] = gtp_value;
-	if (xiaomi_touch_interfaces.touch_mode[gtp_mode][SET_CUR_VALUE] >
+	if (gtp_mode >= Touch_Mode_NUM) {
+		ts_err("gtp mode is error:%d", gtp_mode);
+		return -EINVAL;
+	} else if (xiaomi_touch_interfaces.touch_mode[gtp_mode][SET_CUR_VALUE] >
 			xiaomi_touch_interfaces.touch_mode[gtp_mode][GET_MAX_VALUE]) {
 
 		xiaomi_touch_interfaces.touch_mode[gtp_mode][SET_CUR_VALUE] =
@@ -3295,8 +3211,6 @@ static int goodix_ts_probe(struct platform_device *pdev)
 	INIT_WORK(&core_data->suspend_work, goodix_ts_suspend_work);
 	INIT_WORK(&core_data->power_supply_work, goodix_power_supply_work);
 	INIT_WORK(&core_data->gesture_work, gtp_set_gesture_work);
-	INIT_DELAYED_WORK(&core_data->lost_report_work,
-			goodix_ts_lost_report_work);
 	/*
 	 * only for MTK platform
 	 * pm_qos_add_request(&core_data->tp_qos_request, PM_QOS_CPU_DMA_LATENCY, PM_QOS_DEFAULT_VALUE);
@@ -3422,7 +3336,6 @@ static int goodix_ts_remove(struct platform_device *pdev)
 	struct goodix_ts_core *core_data = platform_get_drvdata(pdev);
 
 	atomic_set(&core_data->initialized, 0);
-	cancel_delayed_work_sync(&core_data->lost_report_work);
 	if (atomic_read(&core_data->ts_esd.esd_on))
 		goodix_ts_esd_off(core_data);
 #ifdef CONFIG_DRM

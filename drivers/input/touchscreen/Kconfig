@@ -19,6 +19,8 @@ source "drivers/input/touchscreen/gt9896/Kconfig"
 source "drivers/input/touchscreen/nt36672c/Kconfig"
 source "drivers/input/touchscreen/nvt_touch_f7b/Kconfig"
 source "drivers/input/touchscreen/xiaomi/Kconfig"
+source "drivers/input/touchscreen/focaltech_spi/Kconfig"
+source "drivers/input/touchscreen/gt9897t/Kconfig"
 
 config TOUCHSCREEN_NVT_F7B
 	tristate "novatek touchscreens"
@@ -1323,16 +1325,6 @@ config TOUCHSCREEN_RAYDIUM_CHIPSET
 
 	  If unsure, say N.
 
-
 source "drivers/input/touchscreen/focaltech_touch/Kconfig"
-
-config TOUCHSCREEN_COMMON
-	bool "Common touchscreen interface to interact with userspace"
-	default y
-	help
-	  Say Y here if you want to control touchpanel features via
-	  /sys/touchpanel.
-
-	  If unsure, say Y.
 
 endif
