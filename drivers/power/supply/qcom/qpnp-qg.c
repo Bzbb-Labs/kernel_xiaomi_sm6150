@@ -3067,9 +3067,6 @@ static void profile_load_work(struct work_struct *work)
 				struct qpnp_qg,
 				profile_load_work.work);
 
-#ifdef CONFIG_K9A_CHARGE
-	return;
-#endif
 	rc = qg_setup_battery(chip);
 	if (chip->profile_judge_done) {
 		qg_sanitize_sdam(chip);
