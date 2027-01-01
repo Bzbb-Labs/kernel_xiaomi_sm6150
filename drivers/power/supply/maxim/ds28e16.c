@@ -33,8 +33,8 @@
 #include <linux/random.h>
 #include <linux/mutex.h>
 
-#define ds_info	pr_err
-#define ds_dbg	pr_err
+#define ds_info	pr_debug
+#define ds_dbg	pr_debug
 #define ds_err	pr_err
 #define ds_log	pr_err
 
@@ -60,6 +60,7 @@ struct ds28e16_data {
 unsigned int attr_trytimes = 1;
 
 static DEFINE_MUTEX(ds28e16_bus_lock);
+static DEFINE_MUTEX(ds28e16_auth_lock);
 
 unsigned char session_seed[32] = {
 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
@@ -182,11 +183,18 @@ short Read_RomID(unsigned char *RomID)
 {
 	short ret;
 
-	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+	if (IS_ENABLED(CONFIG_K9A_CHARGE)) {
 		mutex_lock(&ds28e16_bus_lock);
+		if (onewire_gpio_lock()) {
+			mutex_unlock(&ds28e16_bus_lock);
+			return ERROR_NO_DEVICE;
+		}
+	}
 	ret = __Read_RomID(RomID);
-	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+	if (IS_ENABLED(CONFIG_K9A_CHARGE)) {
+		onewire_gpio_unlock();
 		mutex_unlock(&ds28e16_bus_lock);
+	}
 
 	return ret;
 }
@@ -214,6 +222,10 @@ unsigned char *read_buf, int *read_len, int write_len)
 	int i;
 	int buf_len = 0;
 	int expected_read_len = *read_len;
+
+	if (write_len <= 0 || write_len > sizeof(buf) - 3 ||
+	    expected_read_len <= 0 || expected_read_len > sizeof(buf) - 2)
+		return DS_FALSE;
 
 	//NEW FLOW
 	/*'1 Wire
@@ -252,8 +264,8 @@ unsigned char *read_buf, int *read_len, int write_len)
 	buf[buf_len++] = read_byte();
 	buf[buf_len++] = read_byte();
 
-	ds_err("DS28E16_standard_cmd_flow: crc is :\n");
-	ds_err("%02x %02x \n",buf[buf_len-1], buf[buf_len]);
+	ds_dbg("DS28E16_standard_cmd_flow: crc is :\n");
+	ds_dbg("%02x %02x\n", buf[buf_len - 2], buf[buf_len - 1]);
 
 	CRC16 = 0;
 	for (i = 0; i < buf_len; i++)
@@ -274,7 +286,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 	read_byte();
 	*read_len = read_byte();
 
-	if (expected_read_len != *read_len) {
+	if (expected_read_len != *read_len || *read_len > sizeof(buf) - 2) {
 		ow_reset();
 		ds_err("DS28E16_standard_cmd_flow: len error!\n");
 		return DS_FALSE;
@@ -307,12 +319,19 @@ unsigned char *read_buf, int *read_len, int write_len)
 {
 	int ret;
 
-	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+	if (IS_ENABLED(CONFIG_K9A_CHARGE)) {
 		mutex_lock(&ds28e16_bus_lock);
+		if (onewire_gpio_lock()) {
+			mutex_unlock(&ds28e16_bus_lock);
+			return DS_FALSE;
+		}
+	}
 	ret = __DS28E16_standard_cmd_flow(write_buf, delay_ms, read_buf,
 					read_len, write_len);
-	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+	if (IS_ENABLED(CONFIG_K9A_CHARGE)) {
+		onewire_gpio_unlock();
 		mutex_unlock(&ds28e16_bus_lock);
+	}
 
 	return ret;
 }
@@ -361,7 +380,8 @@ int DS28E16_cmd_readStatus(unsigned char *data)
 		read_buf, &read_len, write_len)) {
 		if (read_buf[0] == RESULT_SUCCESS) {
 			last_result_byte = read_buf[0];
-			memcpy(data, &read_buf[1], 8);
+			memset(data, 0, 8);
+			memcpy(data, &read_buf[1], read_len - 1);
 			flag_mi_status = 1;
 			memcpy(mi_status, data, 8);
 			MANID[0] = data[4];
@@ -828,7 +848,7 @@ int pg, unsigned char *partial)
 	return DS_FALSE;
 }
 
-int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum, int PageNum,
+static int __AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum, int PageNum,
 unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 {
 	unsigned char PageData[32], MAC_Read_Value[32], CAL_MAC[32];
@@ -840,8 +860,8 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 
 #ifndef CONFIG_K6_CHARGE
 	//if (flag_mi_auth_result)
-	if (mi_auth_result == DS_TRUE)
-		return mi_auth_result;
+	if (READ_ONCE(mi_auth_result) == DS_TRUE)
+		return DS_TRUE;
 #endif
 
 	if (anon != ANONYMOUS) {
@@ -1023,6 +1043,21 @@ unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
 	}
 }
 
+int AuthenticateDS28E16(int anon, int bdconst, int S_Secret_PageNum, int PageNum,
+unsigned char *Challenge, unsigned char *Secret_Seeds, unsigned char *S_Secret)
+{
+	int ret;
+
+	/* Keep session-secret selection and the corresponding MAC together. */
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_lock(&ds28e16_auth_lock);
+	ret = __AuthenticateDS28E16(anon, bdconst, S_Secret_PageNum, PageNum,
+				  Challenge, Secret_Seeds, S_Secret);
+	if (IS_ENABLED(CONFIG_K9A_CHARGE))
+		mutex_unlock(&ds28e16_auth_lock);
+	return ret;
+}
+
 
 // retry interface start //
 static int ds28el16_Read_RomID_retry(unsigned char *RomID)
@@ -1183,6 +1218,7 @@ static int ds28el16_do_authentication(struct ds28e16_data *data)
 /* All power supply functions here */
 
 static enum power_supply_property verify_props[] = {
+	POWER_SUPPLY_PROP_SCOPE,
 	POWER_SUPPLY_PROP_ROMID,
 	POWER_SUPPLY_PROP_DS_STATUS,
 	POWER_SUPPLY_PROP_PAGENUMBER,
@@ -1206,7 +1242,7 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 					union power_supply_propval *val)
 {
 	int ret = 0;
-	unsigned char buf[50];
+	unsigned char buf[50] = {0};
 #ifdef CONFIG_K6_CHARGE
 	struct ds28e16_data *data = power_supply_get_drvdata(psy);
 
@@ -1217,6 +1253,12 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #endif
 
 	switch (psp) {
+	case POWER_SUPPLY_PROP_SCOPE:
+		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
+		break;
+	case POWER_SUPPLY_PROP_ONLINE:
+		/* This device authenticates a pack; it is not a charger input. */
+		return -ENODATA;
 	case POWER_SUPPLY_PROP_VERIFY_MODEL_NAME:
 #ifdef CONFIG_K6_CHARGE
 		ret = Read_RomID(mi_romid);
@@ -1248,13 +1290,13 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_Read_RomID_retry(mi_romid);
 #endif
-		memcpy(val->arrayval, mi_romid, 8);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
 #else
 			return -EAGAIN;
 #endif
+		memcpy(val->arrayval, mi_romid, 8);
 		break;
 	case POWER_SUPPLY_PROP_CHIP_OK:
 #ifdef CONFIG_K6_CHARGE
@@ -1265,6 +1307,8 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 		}
 #endif
 		ret = ds28el16_Read_RomID_retry(mi_romid);
+		if (ret != DS_TRUE)
+			return -EAGAIN;
 		if ((mi_romid[0] == FAMILY_CODE) && (mi_romid[6] == CUSTOM_ID_MSB) && ((mi_romid[5] & 0xf0) == CUSTOM_ID_LSB))
 			val->intval = true;
 		else
@@ -1276,13 +1320,13 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_status_retry(buf);
 #endif
-		memcpy(val->arrayval, buf, 8);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
 #else
 			return -EAGAIN;
 #endif
+		memcpy(val->arrayval, buf, 8);
 		break;
 	case POWER_SUPPLY_PROP_PAGEDATA:
 #ifdef CONFIG_K6_CHARGE
@@ -1290,13 +1334,13 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(pagenumber, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
 #else
 			return -EAGAIN;
 #endif
+		memcpy(val->arrayval, buf, 16);
 		break;
 	case POWER_SUPPLY_PROP_PAGE0_DATA:
 #ifdef CONFIG_K6_CHARGE
@@ -1304,13 +1348,13 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(0, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
 #else
 			return -EAGAIN;
 #endif
+		memcpy(val->arrayval, buf, 16);
 		break;
 	case POWER_SUPPLY_PROP_PAGE1_DATA:
 #ifdef CONFIG_K6_CHARGE
@@ -1318,13 +1362,13 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 #else
 		ret = ds28el16_get_page_data_retry(1, buf);
 #endif
-		memcpy(val->arrayval, buf, 16);
 		if (ret != DS_TRUE)
 #ifdef CONFIG_K6_CHARGE
 			ret = -EAGAIN;
 #else
 			return -EAGAIN;
 #endif
+		memcpy(val->arrayval, buf, 16);
 		break;
 	default:
 		ds_err("unsupported property %d\n", psp);

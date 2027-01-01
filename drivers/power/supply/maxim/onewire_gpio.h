@@ -7,5 +7,7 @@ unsigned char ow_reset(void);
 unsigned char read_byte(void);
 void write_byte(char val);
 int onewire_gpio_get_status(void);
+int onewire_gpio_lock(void);
+void onewire_gpio_unlock(void);
 
 #endif

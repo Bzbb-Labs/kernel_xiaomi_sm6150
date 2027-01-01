@@ -3067,6 +3067,12 @@ static void profile_load_work(struct work_struct *work)
 				struct qpnp_qg,
 				profile_load_work.work);
 
+#ifdef CONFIG_K9A_CHARGE
+	/* Do not replace metadata or reinitialize an already active LUT. */
+	if (chip->profile_loaded)
+		return;
+#endif
+
 	rc = qg_setup_battery(chip);
 	if (chip->profile_judge_done) {
 		qg_sanitize_sdam(chip);
@@ -3519,6 +3525,10 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 	int rc, tuple_len, len, i = 0;
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
 	union power_supply_propval pval = {0, };
+#ifdef CONFIG_K9A_CHARGE
+	if (!chip->dt.qg_page0_unused && chip->profile_loaded)
+		return 0;
+#endif
 	if (!chip->dt.qg_page0_unused) {
 		profile_node = ERR_PTR(-ENXIO);
 		if (chip->max_verify_psy == NULL)
@@ -3528,7 +3538,8 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 	int avail_age_level = 0;
 #endif
 
-	chip->batt_node = of_find_node_by_name(node, "qcom,battery-data");
+	if (!chip->batt_node)
+		chip->batt_node = of_find_node_by_name(node, "qcom,battery-data");
 	if (!chip->batt_node) {
 		pr_err("Batterydata not available\n");
 		return -ENXIO;
@@ -5660,7 +5671,8 @@ static int qpnp_qg_probe(struct platform_device *pdev)
 
 #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
 	if (!chip->dt.qg_page0_unused) {
-		if (chip->profile_judge_done == false) {
+		if (chip->profile_judge_done == false &&
+		    (!IS_ENABLED(CONFIG_K9A_CHARGE) || !chip->profile_loaded)) {
 			schedule_delayed_work(&chip->profile_load_work,
 						msecs_to_jiffies(0));
 		}
