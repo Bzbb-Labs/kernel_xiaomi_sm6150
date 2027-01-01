@@ -693,9 +693,18 @@ And public attribution of xiaomi platforms(like F3 and so and)
 	/* PM8008 IRQ STAT */
 	interrupt-parent = <&tlmm>;
 	interrupts = <93 IRQ_TYPE_EDGE_RISING>;
+	interrupt-controller;
+	#interrupt-cells = <3>;
+	qcom,periph-map = <0x09 0x24 0xc0 0xc1>;
 
 	pinctrl-names = "default";
 	pinctrl-0 = <&pm8008_active &pm8008_interrupt>;
+};
+
+&pm8008_gpios {
+	interrupt-parent = <&pm8008_8>;
+	interrupts = <0xc0 0 IRQ_TYPE_NONE>,
+		     <0xc1 0 IRQ_TYPE_NONE>;
 };
 
 &pm8008_regulators {
