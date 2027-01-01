@@ -4699,8 +4699,15 @@ int sde_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc,
 		}
 	}
 
+	/*
+	 * A splash DMS disables the bootloader's DSC configuration in mode_set
+	 * and sends new PPS to the panel. Program the encoder before the first
+	 * frame as well; an unchanged ROI would skip setup on later kickoffs.
+	 */
 	if (_sde_encoder_is_dsc_enabled(drm_enc) && sde_enc->cur_master &&
-			!sde_enc->cur_master->cont_splash_enabled) {
+			(!sde_enc->cur_master->cont_splash_enabled ||
+			 msm_is_mode_seamless_dms(
+				&sde_enc->cur_master->cached_mode))) {
 		rc = _sde_encoder_dsc_setup(sde_enc, params);
 		if (rc) {
 			SDE_ERROR_ENC(sde_enc, "failed to setup DSC: %d\n", rc);
