@@ -245,12 +245,15 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+	c_bridge->pre_enable_failed = false;
+
 	/* By this point mode should have been validated through mode_fixup */
 	rc = dsi_display_set_mode(c_bridge->display,
 			&(c_bridge->dsi_mode), 0x0);
 	if (rc) {
 		pr_err("[%d] failed to perform a mode set, rc=%d\n",
 		       c_bridge->id, rc);
+		c_bridge->pre_enable_failed = true;
 		return;
 	}
 
@@ -286,6 +289,8 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		pr_err("[%d] DSI display prepare failed, rc=%d\n",
 		       c_bridge->id, rc);
 		SDE_ATRACE_END("dsi_display_prepare");
+		c_bridge->pre_enable_failed = true;
+		(void)dsi_display_splash_res_cleanup(c_bridge->display);
 		return;
 	}
 	SDE_ATRACE_END("dsi_display_prepare");
@@ -296,6 +301,12 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		pr_err("[%d] DSI display enable failed, rc=%d\n",
 				c_bridge->id, rc);
 		(void)dsi_display_unprepare(c_bridge->display);
+		c_bridge->pre_enable_failed = true;
+		if (c_bridge->display->is_prim_display)
+			atomic_set(&prim_panel_is_on, false);
+		(void)dsi_display_splash_res_cleanup(c_bridge->display);
+		SDE_ATRACE_END("dsi_display_enable");
+		return;
 	}
 
 	drm_notifier_call_chain(DRM_EVENT_BLANK, &g_notify_data);
@@ -480,6 +491,9 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+	if (c_bridge->pre_enable_failed)
+		return;
+
 #ifdef CONFIG_MACH_XIAOMI_SWEET
 	if (c_bridge->display->panel->cur_mode->timing.refresh_rate == 120)
 		dsi_panel_gamma_mode_change(c_bridge->display->panel,
@@ -522,6 +536,10 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 		pr_err("Invalid params\n");
 		return;
 	}
+
+	if (c_bridge->pre_enable_failed)
+		return;
+
 	display = c_bridge->display;
 
 	private_flags =
@@ -546,6 +564,10 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 	struct dsi_bridge *c_bridge = to_dsi_bridge(bridge);
 	struct drm_device *dev = bridge->dev;
 	int event = 0;
+
+	/* A failed pre-enable already unwound its prepared resources. */
+	if (c_bridge->pre_enable_failed)
+		return;
 
 	if (dev->doze_state == DRM_BLANK_UNBLANK) {
 		dev->doze_state = DRM_BLANK_POWERDOWN;

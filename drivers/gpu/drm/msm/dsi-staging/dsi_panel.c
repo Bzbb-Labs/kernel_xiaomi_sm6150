@@ -4020,9 +4020,9 @@ static int dsi_panel_parse_mi_config(struct dsi_panel *panel,
 		}
 		rc = utils->read_u32(of_node,
 				"qcom,mdss-dsi-panel-fod-off-51-index", &panel->fod_off_51_index);
-		if (rc) {
-			pr_err("mi,mdss-dsi-panel-fod-off-51-index not defined,but need\n");
-		}
+		/* Panels without FOD commands do not need a brightness index. */
+		if (rc)
+			panel->fod_off_51_index = U32_MAX;
 	}
 
 	rc = utils->read_u32(of_node,
@@ -4120,7 +4120,8 @@ static int dsi_panel_parse_mi_config(struct dsi_panel *panel,
 
 	panel->dc_enable = false;
 
-	return rc;
+	/* Missing optional properties above have already received defaults. */
+	return 0;
 }
 
 struct dsi_panel *dsi_panel_get(struct device *parent,
@@ -5678,10 +5679,13 @@ int panel_disp_param_send_lock(struct dsi_panel *panel, int param)
 		if (panel->f4_51_ctrl_flag) {
 			cmds = priv_info->cmd_sets[DSI_CMD_SET_DISP_HBM_FOD_OFF].cmds;
 			count = priv_info->cmd_sets[DSI_CMD_SET_DISP_HBM_FOD_OFF].count;
-			if (cmds && count >= panel->fod_off_51_index) {
+			if (cmds && panel->fod_off_51_index < count &&
+			    cmds[panel->fod_off_51_index].msg.tx_len >= 3) {
 				tx_buf = (u8 *)cmds[panel->fod_off_51_index].msg.tx_buf;
-				tx_buf[1] = (panel->last_bl_lvl >> 8) & 0x07;
-				tx_buf[2] = panel->last_bl_lvl & 0xff;
+				if (tx_buf && tx_buf[0] == 0x51) {
+					tx_buf[1] = (panel->last_bl_lvl >> 8) & 0x07;
+					tx_buf[2] = panel->last_bl_lvl & 0xff;
+				}
 			}
 			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_DISP_HBM_FOD_OFF);
 		} else {
@@ -5753,7 +5757,8 @@ int panel_disp_param_send_lock(struct dsi_panel *panel, int param)
 			if (panel->f4_51_ctrl_flag) {
 				cmds = priv_info->cmd_sets[DSI_CMD_SET_DISP_HBM_OFF].cmds;
 				count = priv_info->cmd_sets[DSI_CMD_SET_DISP_HBM_OFF].count;
-				if (cmds && count >= panel->hbm_off_51_index) {
+				if (cmds && panel->hbm_off_51_index < count &&
+				    cmds[panel->hbm_off_51_index].msg.tx_len >= 3) {
 					tx_buf = (u8 *)cmds[panel->hbm_off_51_index].msg.tx_buf;
 					if (tx_buf && tx_buf[0] == 0x51) {
 						tx_buf[1] = (panel->last_bl_lvl >> 8) & 0x07;

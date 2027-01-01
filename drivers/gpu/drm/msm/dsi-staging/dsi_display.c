@@ -7523,29 +7523,24 @@ int dsi_display_prepare(struct dsi_display *display)
 
 	if (mode->dsi_mode_flags & DSI_MODE_FLAG_DMS) {
 		if (display->is_cont_splash_enabled) {
-			pr_err("DMS is not supposed to be set on first frame, "
-			       "%s\n",
-			       display->config.panel_mode == DSI_OP_CMD_MODE ?
-			       "but command mode can handle it. Let's go!" :
-			       "video mode cannot handle it. Bailing out.");
 			if (display->config.panel_mode == DSI_OP_VIDEO_MODE) {
+				pr_err("DMS during continuous splash is unsupported in video mode\n");
 				rc = -EINVAL;
 				goto error;
 			}
+			/*
+			 * The splash controller has not completed host init yet.
+			 * Take the normal prepare path before sending switch/PPS
+			 * commands; its splash checks preserve the active panel.
+			 */
 		} else {
 			/* update dsi ctrl for new mode */
 			rc = dsi_display_pre_switch(display);
 			if (rc)
 				pr_err("[%s] panel pre-prepare-res-switch failed, rc=%d\n",
-						display->name, rc);
+					display->name, rc);
 			goto error;
 		}
-		/* update dsi ctrl for new mode */
-		rc = dsi_display_pre_switch(display);
-		if (rc)
-			pr_err("[%s] panel pre-prepare-res-switch failed, rc=%d\n",
-					display->name, rc);
-		goto error;
 	}
 
 	if (!(mode->dsi_mode_flags & DSI_MODE_FLAG_POMS) &&
@@ -7954,13 +7949,15 @@ int dsi_display_enable(struct dsi_display *display)
 	 */
 	if (display->is_cont_splash_enabled) {
 
-		dsi_display_config_ctrl_for_cont_splash(display);
+		rc = dsi_display_config_ctrl_for_cont_splash(display);
+		if (rc)
+			return rc;
 
 		rc = dsi_display_splash_res_cleanup(display);
 		if (rc) {
 			pr_err("Continuous splash res cleanup failed, rc=%d\n",
 				rc);
-			return -EINVAL;
+			goto splash_disable;
 		}
 
 		display->panel->panel_initialized = true;
@@ -7997,17 +7994,21 @@ int dsi_display_enable(struct dsi_display *display)
 		pr_info("[%s] Dynamic Mode Setting: switching now!\n",
 			display->name);
 		rc = dsi_panel_post_switch(display->panel);
-		if (rc)
+		if (rc) {
 			pr_warn("[%s] Cannot send post-switch cmd: %d\n",
 				display->name, rc);
+			goto splash_disable;
+		}
 
 		/* If Display Stream Compression is required, update params. */
 		if (mode->priv_info->dsc_enabled) {
 			mode->priv_info->dsc.pic_width *= display->ctrl_count;
 			rc = dsi_panel_update_pps(display->panel);
-			if (rc)
+			if (rc) {
 				pr_warn("[%s] Cannot update PPS: %d\n",
 					display->name, rc);
+				goto splash_disable;
+			}
 		}
 
 		rc = dsi_panel_switch(display->panel);
@@ -8016,10 +8017,15 @@ int dsi_display_enable(struct dsi_display *display)
 			       "rc = %d - Returning failure and "
 			       "hoping for DSI recovery...\n",
 				display->name, rc);
-			return rc;
+			goto splash_disable;
 		}
 
 		return 0;
+
+splash_disable:
+		/* Stop the splash engine before the caller unprepares the host. */
+		(void)dsi_display_disable(display);
+		return rc;
 	}
 
 	mutex_lock(&display->display_lock);

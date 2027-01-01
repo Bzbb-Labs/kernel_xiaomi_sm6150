@@ -276,6 +276,9 @@
 	/* HBM OFF param*/
 	qcom,dispparam-f4-51-ctrl-flag;
 	qcom,mdss-dsi-panel-hbm-off-51-index = <1>;
+	/* Match the AOD brightness bytes in the doze command sets below. */
+	mi,mdss-dsi-doze-hbm-brightness-value = <0x03ff>;
+	mi,mdss-dsi-doze-lbm-brightness-value = <0x01ff>;
 
 	/* IRQF_ONESHOT | IRQF_TRIGGER_FALLING */
 	qcom,esd-err-irq-gpio = <&tlmm 32 0x2002>;
