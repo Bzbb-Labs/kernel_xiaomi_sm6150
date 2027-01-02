@@ -3736,18 +3736,20 @@ static int qg_load_battery_profile(struct qpnp_qg *chip)
 	chip->temp_comp_enable = of_property_read_bool(profile_node,
 						"qcom,temp-comp-enable");
 
-	rc = of_property_read_u32(profile_node, "qcom,temp-comp-hysteresis",
-				&chip->temp_comp_hysteresis);
-	if (rc < 0) {
-		pr_err("Failed to read temp comp hysteresis rc:%d\n", rc);
-		chip->temp_comp_hysteresis = -EINVAL;
-	}
+	if (chip->temp_comp_enable) {
+		rc = of_property_read_u32(profile_node, "qcom,temp-comp-hysteresis",
+					&chip->temp_comp_hysteresis);
+		if (rc < 0) {
+			pr_err("Failed to read temp comp hysteresis rc:%d\n", rc);
+			chip->temp_comp_hysteresis = -EINVAL;
+		}
 
-	rc = of_property_read_u32(profile_node, "qcom,max-temp-comp-value",
-				&chip->max_temp_comp_value);
-	if (rc < 0) {
-		pr_err("Failed to max temp comp value rc:%d\n", rc);
-		chip->max_temp_comp_value = -EINVAL;
+		rc = of_property_read_u32(profile_node, "qcom,max-temp-comp-value",
+					&chip->max_temp_comp_value);
+		if (rc < 0) {
+			pr_err("Failed to read max temp comp value rc:%d\n", rc);
+			chip->max_temp_comp_value = -EINVAL;
+		}
 	}
 
 	rc = of_property_read_u32_array(profile_node, "mi-ffc-current-cfg", (u32 *)chip->bp.ffc_current_cfg, USE_DTS_CONFIG);
