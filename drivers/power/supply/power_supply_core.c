@@ -351,17 +351,24 @@ static int __power_supply_is_system_supplied(struct device *dev, void *data)
 {
 	union power_supply_propval ret = {0,};
 	struct power_supply *psy = dev_get_drvdata(dev);
+	const struct power_supply_desc *desc = psy->desc;
 	unsigned int *count = data;
+	bool has_online = false;
+	size_t i;
 
-	if (!psy->desc->get_property(psy, POWER_SUPPLY_PROP_SCOPE, &ret))
-		if (ret.intval == POWER_SUPPLY_SCOPE_DEVICE)
+	for (i = 0; i < desc->num_properties; i++) {
+		if (desc->properties[i] == POWER_SUPPLY_PROP_ONLINE)
+			has_online = true;
+		if (desc->properties[i] == POWER_SUPPLY_PROP_SCOPE &&
+		    !desc->get_property(psy, POWER_SUPPLY_PROP_SCOPE, &ret) &&
+		    ret.intval == POWER_SUPPLY_SCOPE_DEVICE)
 			return 0;
+	}
 
 	(*count)++;
-	if (psy->desc->type != POWER_SUPPLY_TYPE_BATTERY)
-		if (!psy->desc->get_property(psy, POWER_SUPPLY_PROP_ONLINE,
-					&ret))
-			return ret.intval;
+	if (has_online && desc->type != POWER_SUPPLY_TYPE_BATTERY &&
+	    !desc->get_property(psy, POWER_SUPPLY_PROP_ONLINE, &ret))
+		return ret.intval;
 
 	return 0;
 }
