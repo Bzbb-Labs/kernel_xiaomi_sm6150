@@ -14212,62 +14212,50 @@ QDF_STATUS csr_get_cfg_valid_channels(struct mac_context *mac,
 
 int8_t csr_get_cfg_max_tx_power(struct mac_context *mac, uint32_t ch_freq)
 {
-	uint32_t cfg_length = 0;
-	int8_t maxTxPwr = 0;
-	tSirMacChanInfo *pCountryInfo = NULL;
-	uint8_t count = 0;
-	uint8_t maxChannels;
-	int32_t rem_length = 0;
+	const struct wlan_mlme_power *power = &mac->mlme_cfg->power;
+	const uint8_t *data;
+	qdf_size_t len;
+	tSirMacChanInfo entry;
 
 	if (WLAN_REG_IS_5GHZ_CH_FREQ(ch_freq)) {
-		cfg_length = mac->mlme_cfg->power.max_tx_power_5.len;
+		data = power->max_tx_power_5.data;
+		len = power->max_tx_power_5.len;
+		if (len > sizeof(power->max_tx_power_5.data))
+			return 0;
 	} else if (WLAN_REG_IS_24GHZ_CH_FREQ(ch_freq)) {
-		cfg_length = mac->mlme_cfg->power.max_tx_power_24.len;
-
+		data = power->max_tx_power_24.data;
+		len = power->max_tx_power_24.len;
+		if (len > sizeof(power->max_tx_power_24.data))
+			return 0;
 	} else if (wlan_reg_is_6ghz_chan_freq(ch_freq)) {
 		return wlan_reg_get_channel_reg_power_for_freq(mac->pdev,
 							       ch_freq);
 	} else {
-		return maxTxPwr;
+		return 0;
 	}
 
-	pCountryInfo = qdf_mem_malloc(cfg_length);
-	if (!pCountryInfo)
-		goto error;
+	while (len >= sizeof(entry)) {
+		uint8_t chan, first;
 
-	if (WLAN_REG_IS_5GHZ_CH_FREQ(ch_freq)) {
-		if (cfg_length > CFG_MAX_TX_POWER_5_LEN)
-			goto error;
-		qdf_mem_copy(pCountryInfo,
-			     mac->mlme_cfg->power.max_tx_power_5.data,
-			     cfg_length);
-	} else if (WLAN_REG_IS_24GHZ_CH_FREQ(ch_freq)) {
-		if (cfg_length > CFG_MAX_TX_POWER_2_4_LEN)
-			goto error;
-		qdf_mem_copy(pCountryInfo,
-			     mac->mlme_cfg->power.max_tx_power_24.data,
-			     cfg_length);
+		qdf_mem_copy(&entry, data, sizeof(entry));
+		data += sizeof(entry);
+		len -= sizeof(entry);
+		if (!entry.first_freq || !entry.numChannels ||
+		    ch_freq < entry.first_freq)
+			continue;
+		if (ch_freq == entry.first_freq)
+			return entry.maxTxPower;
+		if (entry.numChannels == 1)
+			continue;
+
+		/* Configured ranges count channel numbers. */
+		chan = wlan_reg_freq_to_chan(mac->pdev, ch_freq);
+		first = wlan_reg_freq_to_chan(mac->pdev, entry.first_freq);
+		if (first && chan >= first && chan - first < entry.numChannels)
+			return entry.maxTxPower;
 	}
 
-	/* Identify the channel and maxtxpower */
-	rem_length = cfg_length;
-	while (rem_length >= (sizeof(tSirMacChanInfo))) {
-		maxChannels = pCountryInfo[count].numChannels;
-		maxTxPwr = pCountryInfo[count].maxTxPower;
-		count++;
-		rem_length -= (sizeof(tSirMacChanInfo));
-
-		if (ch_freq >= pCountryInfo[count].first_freq &&
-		    ch_freq < (pCountryInfo[count].first_freq + maxChannels)) {
-			break;
-		}
-	}
-
-error:
-	if (pCountryInfo)
-		qdf_mem_free(pCountryInfo);
-
-	return maxTxPwr;
+	return 0;
 }
 
 bool csr_roam_is_channel_valid(struct mac_context *mac, uint32_t chan_freq)

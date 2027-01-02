@@ -1533,15 +1533,10 @@ static void csr_save_tx_power_to_cfg(struct mac_context *mac,
 		ch_set = GET_BASE_ADDR(pEntry,
 				struct csr_channel_powerinfo, link);
 		if (ch_set->interChannelOffset != 5) {
-			/*
-			 * we keep the 5G channel sets internally with an
-			 * interchannel offset of 4. Expand these to the right
-			 * format. (inter channel offset of 1 is the only option
-			 * for the triplets that 11d advertises.
-			 */
+			/* Expand 5 GHz groups into individual frequencies. */
 			tmp_len = cbLen + (ch_set->numChannels *
 						sizeof(tSirMacChanInfo));
-			if (tmp_len >= dataLen) {
+			if (tmp_len > dataLen) {
 				/*
 				 * expanding this entry will overflow our
 				 * allocation
@@ -1556,7 +1551,8 @@ static void csr_save_tx_power_to_cfg(struct mac_context *mac,
 
 			for (idx = 0; idx < ch_set->numChannels; idx++) {
 				ch_pwr_set->first_freq =
-					ch_set->first_chan_freq;
+					ch_set->first_chan_freq +
+					idx * ch_set->interChannelOffset;
 				ch_pwr_set->numChannels = 1;
 				ch_pwr_set->maxTxPower =
 					QDF_MIN(ch_set->txPower,
@@ -1566,7 +1562,7 @@ static void csr_save_tx_power_to_cfg(struct mac_context *mac,
 				count++;
 			}
 		} else {
-			if (cbLen + sizeof(tSirMacChanInfo) >= dataLen) {
+			if (cbLen + sizeof(tSirMacChanInfo) > dataLen) {
 				/* this entry will overflow our allocation */
 				sme_err(
 					"Buffer overflow, start freq %d, num %d, offset %d",
