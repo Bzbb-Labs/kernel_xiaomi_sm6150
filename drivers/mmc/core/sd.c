@@ -658,10 +658,17 @@ out:
 	return err;
 }
 
+struct sd_init_retry {
+	u32 cid[4];
+	unsigned int current_limit_timeouts;
+	bool skip_uhs;
+};
+
 /*
  * UHS-I specific initialization procedure
  */
-static int mmc_sd_init_uhs_card(struct mmc_card *card)
+static int mmc_sd_init_uhs_card(struct mmc_card *card,
+				struct sd_init_retry *retry)
 {
 	int err;
 	u8 *status;
@@ -699,6 +706,10 @@ static int mmc_sd_init_uhs_card(struct mmc_card *card)
 
 	/* Set current limit for the card */
 	err = sd_set_current_limit(card, status);
+	if (err == -ETIMEDOUT && retry) {
+		memcpy(retry->cid, card->raw_cid, sizeof(retry->cid));
+		retry->current_limit_timeouts++;
+	}
 	if (err)
 		goto out;
 
@@ -805,7 +816,8 @@ struct device_type sd_type = {
 /*
  * Fetch CID from card.
  */
-int mmc_sd_get_cid(struct mmc_host *host, u32 ocr, u32 *cid, u32 *rocr)
+static int __mmc_sd_get_cid(struct mmc_host *host, u32 ocr, u32 *cid,
+			    u32 *rocr, bool skip_uhs)
 {
 	int err;
 	u32 max_current;
@@ -841,7 +853,9 @@ try_again:
 	 * to switch to 1.8V signaling level. If the card has failed
 	 * repeatedly to switch however, skip this.
 	 */
-	if (retries && mmc_host_uhs(host))
+	if (skip_uhs)
+		ocr &= ~SD_OCR_S18R;
+	else if (retries && mmc_host_uhs(host))
 		ocr |= SD_OCR_S18R;
 
 	/*
@@ -877,6 +891,11 @@ try_again:
 
 	err = mmc_send_cid(host, cid);
 	return err;
+}
+
+int mmc_sd_get_cid(struct mmc_host *host, u32 ocr, u32 *cid, u32 *rocr)
+{
+	return __mmc_sd_get_cid(host, ocr, cid, rocr, false);
 }
 
 int mmc_sd_get_csd(struct mmc_host *host, struct mmc_card *card)
@@ -1029,18 +1048,28 @@ unsigned mmc_sd_get_max_clock(struct mmc_card *card)
  * we're trying to reinitialise.
  */
 static int mmc_sd_init_card(struct mmc_host *host, u32 ocr,
-	struct mmc_card *oldcard)
+	struct mmc_card *oldcard, struct sd_init_retry *retry)
 {
 	struct mmc_card *card;
+	bool skip_uhs = (oldcard && (oldcard->state & MMC_STATE_SD_NO_UHS)) ||
+			(retry && retry->skip_uhs);
 	int err;
 	u32 cid[4];
 	u32 rocr = 0;
 
 	WARN_ON(!host->claimed);
 
-	err = mmc_sd_get_cid(host, ocr, cid, &rocr);
+	err = __mmc_sd_get_cid(host, ocr, cid, &rocr, skip_uhs);
 	if (err)
 		return err;
+
+	/* A card may have been replaced between power cycles. */
+	if (retry && retry->current_limit_timeouts &&
+	    memcmp(cid, retry->cid, sizeof(cid))) {
+		if (skip_uhs)
+			return -ENOENT;
+		retry->current_limit_timeouts = 0;
+	}
 
 	if (oldcard) {
 		if (memcmp(cid, oldcard->raw_cid, sizeof(cid)) != 0)
@@ -1057,6 +1086,8 @@ static int mmc_sd_init_card(struct mmc_host *host, u32 ocr,
 
 		card->ocr = ocr;
 		card->type = MMC_TYPE_SD;
+		if (skip_uhs)
+			card->state |= MMC_STATE_SD_NO_UHS;
 		memcpy(card->raw_cid, cid, sizeof(card->raw_cid));
 	}
 
@@ -1105,8 +1136,8 @@ static int mmc_sd_init_card(struct mmc_host *host, u32 ocr,
 		goto free_card;
 
 	/* Initialization sequence for UHS-I cards */
-	if (rocr & SD_ROCR_S18A) {
-		err = mmc_sd_init_uhs_card(card);
+	if (!skip_uhs && (rocr & SD_ROCR_S18A)) {
+		err = mmc_sd_init_uhs_card(card, retry);
 		if (err)
 			goto free_card;
 	} else {
@@ -1317,7 +1348,7 @@ static int _mmc_sd_resume(struct mmc_host *host)
 #ifdef CONFIG_MMC_PARANOID_SD_INIT
 	retries = 5;
 	while (retries) {
-		err = mmc_sd_init_card(host, host->card->ocr, host->card);
+		err = mmc_sd_init_card(host, host->card->ocr, host->card, NULL);
 
 		if (err && err != -ENOENT) {
 			printk(KERN_ERR "%s: Re-init card rc = %d (retries = %d)\n",
@@ -1332,7 +1363,7 @@ static int _mmc_sd_resume(struct mmc_host *host)
 		break;
 	}
 #else
-	err = mmc_sd_init_card(host, host->card->ocr, host->card);
+	err = mmc_sd_init_card(host, host->card->ocr, host->card, NULL);
 #endif
 	if (err == -ENOENT) {
 		pr_debug("%s: %s: found a different card(%d), do detect change\n",
@@ -1340,6 +1371,8 @@ static int _mmc_sd_resume(struct mmc_host *host)
 		mmc_card_set_removed(host->card);
 		mmc_detect_change(host, msecs_to_jiffies(200));
 	}
+	if (err)
+		goto out;
 	mmc_card_clr_suspended(host->card);
 
 	err = mmc_resume_clk_scaling(host);
@@ -1420,7 +1453,7 @@ static int mmc_sd_reset(struct mmc_host *host)
 		return -ENOMEDIUM;
 
 	mmc_power_cycle(host, host->card->ocr);
-	return mmc_sd_init_card(host, host->card->ocr, host->card);
+	return mmc_sd_init_card(host, host->card->ocr, host->card, NULL);
 }
 
 static const struct mmc_bus_ops mmc_sd_ops = {
@@ -1444,6 +1477,7 @@ int mmc_attach_sd(struct mmc_host *host)
 	int err;
 	u32 ocr, rocr;
 #ifdef CONFIG_MMC_PARANOID_SD_INIT
+	struct sd_init_retry retry = {};
 	int retries;
 #endif
 
@@ -1490,25 +1524,37 @@ int mmc_attach_sd(struct mmc_host *host)
 #ifdef CONFIG_MMC_PARANOID_SD_INIT
 	retries = 5;
 	while (retries) {
-		err = mmc_sd_init_card(host, rocr, NULL);
-		if (err) {
-			retries--;
-			mmc_power_off(host);
-			usleep_range(5000, 5500);
-			mmc_power_up(host, rocr);
-			mmc_select_voltage(host, rocr);
-			continue;
+		err = mmc_sd_init_card(host, rocr, NULL, &retry);
+		if (!err)
+			break;
+
+		retries--;
+		mmc_power_off(host);
+		usleep_range(5000, 5500);
+		mmc_power_up(host, rocr);
+		mmc_select_voltage(host, rocr);
+
+		/*
+		 * CMD6 may have changed the card even if its data timed
+		 * out. Retry once without S18R after a full power cycle.
+		 */
+		if (!retries && !retry.skip_uhs && err == -ETIMEDOUT &&
+		    retry.current_limit_timeouts >= 2 &&
+		    host->ios.signal_voltage == MMC_SIGNAL_VOLTAGE_330) {
+			pr_warn("%s: UHS current limit timed out, retrying without UHS\n",
+				mmc_hostname(host));
+			retry.skip_uhs = true;
+			retries = 1;
 		}
-		break;
 	}
 
-	if (!retries) {
+	if (err) {
 		printk(KERN_ERR "%s: mmc_sd_init_card() failure (err = %d)\n",
 		       mmc_hostname(host), err);
 		goto err;
 	}
 #else
-	err = mmc_sd_init_card(host, rocr, NULL);
+	err = mmc_sd_init_card(host, rocr, NULL, NULL);
 	if (err)
 		goto err;
 #endif
