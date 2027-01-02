@@ -9258,7 +9258,8 @@ static int qseecom_probe(struct platform_device *pdev)
 			qseecom.ce_drv.ce_bus_clk = qclk->ce_bus_clk;
 		}
 
-		qseecom_platform_support = (struct msm_bus_scale_pdata *)
+		if (qseecom.support_bus_scaling)
+			qseecom_platform_support = (struct msm_bus_scale_pdata *)
 						msm_bus_cl_get_pdata(pdev);
 
 		if (qseecom.qsee_version >= (QSEE_VERSION_02) &&
@@ -9372,7 +9373,7 @@ static int qseecom_probe(struct platform_device *pdev)
 	atomic_set(&qseecom.unload_app_kthread_state,
 						UNLOAD_APP_KT_SLEEP);
 
-	if (!qseecom.qsee_perf_client)
+	if (qseecom.support_bus_scaling && !qseecom.qsee_perf_client)
 		pr_err("Unable to register bus client\n");
 
 	atomic_set(&qseecom.qseecom_state, QSEECOM_STATE_READY);
