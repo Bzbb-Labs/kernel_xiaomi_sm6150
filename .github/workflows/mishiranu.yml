@@ -19,6 +19,7 @@ on:
         options:
           - aosp
           - oem
+          - beta
           - both
         default: aosp
 
@@ -38,6 +39,14 @@ jobs:
         with:
           ref: ${{ matrix.branch }}
           fetch-depth: 1
+
+      - name: Check Courbet regressions
+        if: ${{ matrix.branch == 'beta' }}
+        run: |
+          python3 tools/testing/selftests/arm64/test_smc_mask.py
+          for test in tools/testing/selftests/drivers/courbet/*.py; do
+            python3 "$test"
+          done
 
       - name: ⏰ Prepare timezone
         run: sudo timedatectl set-timezone Asia/Jakarta
