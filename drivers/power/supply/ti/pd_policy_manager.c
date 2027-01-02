@@ -373,6 +373,9 @@ static void usbpd_check_cp_psy(struct usbpd_pm *pdpm)
 
 static void usbpd_check_cp_sec_psy(struct usbpd_pm *pdpm)
 {
+	if (!pm_config.cp_sec_enable)
+		return;
+
 	if (!pdpm->cp_sec_psy) {
 		pdpm->cp_sec_psy = power_supply_get_by_name("bq2597x-slave");
 		if (!pdpm->cp_sec_psy)
@@ -394,13 +397,8 @@ static bool usbpd_check_ln8000_chg(struct usbpd_pm *pdpm)
 		return false;
 	}
 
-	if (strcmp(val.strval, "ln8000") == 0) {
-		ln8000_is_valid = true;
-        pr_err("Getting ln8000 charger IC name, rc=%d\n", rc);
-	} else {
-		ln8000_is_valid = false;
-        pr_err("Failed getting ln8000 charger IC name, rc=%d\n", rc);
-	}
+	ln8000_is_valid = strcmp(val.strval, "ln8000") == 0;
+	pr_debug("Charger IC is %s\n", val.strval);
 	return ln8000_is_valid;
 }
 
