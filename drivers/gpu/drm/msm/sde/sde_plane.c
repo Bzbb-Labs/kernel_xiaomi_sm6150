@@ -21,6 +21,7 @@
 
 #include <linux/debugfs.h>
 #include <linux/dma-buf.h>
+#include <linux/sched.h>
 #include <uapi/drm/sde_drm.h>
 #include <uapi/drm/msm_drm_pp.h>
 
@@ -3703,8 +3704,10 @@ static int sde_plane_sspp_atomic_check(struct drm_plane *plane,
 		src.w < min_src_size || src.h < min_src_size ||
 		CHECK_LAYER_BOUNDS(src.x, src.w, rstate->out_fb_width) ||
 		CHECK_LAYER_BOUNDS(src.y, src.h, rstate->out_fb_height)) {
-		SDE_ERROR_PLANE(psde, "invalid source %u, %u, %ux%u\n",
-			src.x, src.y, src.w, src.h);
+		pr_err_ratelimited("[sde error]plane%u invalid source %u,%u %ux%u, input Q16 %ux%u, fb %ux%u, task %s\n",
+			plane->base.id, src.x, src.y, src.w, src.h,
+			state->src_w, state->src_h, rstate->out_fb_width,
+			rstate->out_fb_height, current->comm);
 		ret = -E2BIG;
 
 	/* valid yuv image */
