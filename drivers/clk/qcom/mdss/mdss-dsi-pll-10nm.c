@@ -1318,7 +1318,8 @@ static unsigned long vco_10nm_recalc_rate(struct clk_hw *hw,
 		return 0;
 	}
 
-	if (!dsi_pll_10nm_lock_status(pll))
+	if ((MDSS_PLL_REG_R(pll->phy_base, PHY_CMN_PLL_CNTRL) & BIT(0)) &&
+			!dsi_pll_10nm_lock_status(pll))
 		pll->handoff_resources = true;
 
 	(void)mdss_pll_resource_enable(pll, false);
