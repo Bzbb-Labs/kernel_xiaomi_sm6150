@@ -8326,17 +8326,14 @@ ssize_t dsi_display_dynamic_fps_read(struct drm_connector *connector,
 			char *buf)
 {
 	struct dsi_display *display = NULL;
-	struct dsi_bridge *c_bridge = NULL;
 	struct dsi_display_mode *cur_mode = NULL;
 	ssize_t ret = 0;
 
-	if (!connector || !connector->encoder || !connector->encoder->bridge) {
-		pr_err("Invalid invalid connector/encoder/bridge ptr\n");
+	if (!connector || connector->connector_type != DRM_MODE_CONNECTOR_DSI ||
+			!buf)
 		return -EINVAL;
-	}
 
-	c_bridge =  to_dsi_bridge(connector->encoder->bridge);
-	display = c_bridge->display;
+	display = sde_connector_get_display(connector);
 	if (!display || !display->panel) {
 		pr_err("Invalid display/panel ptr\n");
 		return -EINVAL;
