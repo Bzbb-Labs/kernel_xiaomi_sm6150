@@ -616,9 +616,8 @@ static int aw8624_haptic_stop_delay(struct aw8624 *aw8624)
 		aw8624_i2c_read(aw8624, AW8624_REG_GLB_STATE, &reg_val);
 		if ((reg_val & 0x0f) == 0x00) {
 			return 0;
-
-			msleep(2);
 		}
+		usleep_range(2000, 2500);
 		pr_debug("%s: wait for standby, reg glb_state=0x%02x\n",
 			 __func__, reg_val);
 	}
@@ -2484,6 +2483,27 @@ static irqreturn_t aw8624_irq(int irq, void *data)
  * device tree
  *
  *****************************************************/
+static u8 aw8624_repeat_index(struct device *dev, struct device_node *np,
+			      const char *name, const int *values, size_t size)
+{
+	u32 count;
+	size_t i;
+	int rc;
+
+	/* Both repeat properties are optional. Index zero plays once. */
+	rc = of_property_read_variable_u32_array(np, name, &count, 1, 1);
+	if (rc == -EINVAL)
+		return 0;
+	if (rc == 1 && count) {
+		for (i = 0; i < size; i++)
+			if (count <= values[i])
+				return i;
+	}
+
+	dev_warn(dev, "%pOF: invalid %s, using 1\n", np, name);
+	return 0;
+}
+
 static int aw8624_parse_dt(struct device *dev, struct aw8624 *aw8624,
 			   struct device_node *np)
 {
@@ -2514,9 +2534,10 @@ static int aw8624_parse_dt(struct device *dev, struct aw8624 *aw8624,
 		dev_info(dev, "%s: irq gpio provided ok.\n", __func__);
 	}
 
-	val = of_property_read_u32(np, "vib_mode", &aw8624->info.mode);
-	if (val != 0)
-		pr_err("%s: vib_mode not found\n", __func__);
+	aw8624->info.mode = AW8624_HAPTIC_ACTIVATE_RAM_MODE;
+	rc = of_property_read_u32(np, "vib_mode", &aw8624->info.mode);
+	if (rc && rc != -EINVAL)
+		return rc;
 	val = of_property_read_u32(np, "vib_f0_pre", &aw8624->info.f0_pre);
 	if (val != 0)
 		pr_err("%s: vib_f0_pre not found\n", __func__);
@@ -2685,33 +2706,12 @@ static int aw8624_parse_dt(struct device *dev, struct aw8624 *aw8624,
 		printk("%s: ---%d effect->play_rate_us=%d \n", __func__,
 		       __LINE__, effect->play_rate_us);
 
-		rc = of_property_read_u32(child_node, "qcom,wf-repeat-count",
-					  &tmp);
-		if (rc < 0) {
-			printk("%s: Read  qcom,wf-repeat-count failed !\n",
-			       __func__);
-		} else {
-			for (j = 0; j < ARRAY_SIZE(wf_repeat); j++)
-				if (tmp <= wf_repeat[j])
-					break;
-
-			effect->wf_repeat_n = j;
-		}
-
-
-		rc = of_property_read_u32(child_node, "qcom,wf-s-repeat-count",
-					  &tmp);
-		if (rc < 0) {
-			printk("%s: Read  qcom,wf-s-repeat-count failed !\n",
-			       __func__);
-		} else {
-			for (j = 0; j < ARRAY_SIZE(wf_s_repeat); j++)
-				if (tmp <= wf_s_repeat[j])
-					break;
-
-			effect->wf_s_repeat_n = j;
-		}
-
+		effect->wf_repeat_n = aw8624_repeat_index(dev, child_node,
+				"qcom,wf-repeat-count", wf_repeat,
+				ARRAY_SIZE(wf_repeat));
+		effect->wf_s_repeat_n = aw8624_repeat_index(dev, child_node,
+				"qcom,wf-s-repeat-count", wf_s_repeat,
+				ARRAY_SIZE(wf_s_repeat));
 
 		effect->lra_auto_res_disable = of_property_read_bool(child_node,
 								     "qcom,lra-auto-resonance-disable");
