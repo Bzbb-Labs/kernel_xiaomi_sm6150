@@ -572,8 +572,8 @@ static int check_update_ftr_reg(u32 sys_id, int cpu, u64 val, u64 boot)
 	update_cpu_ftr_reg(regp, val);
 	if ((boot & regp->strict_mask) == (val & regp->strict_mask))
 		return 0;
-	pr_debug("SANITY CHECK: Unexpected variation in %s. Boot CPU: %#016llx, CPU%d: %#016llx\n",
-			regp->name, boot, cpu, val);
+	pr_warn_once("Unsupported CPU feature variation in %s: boot=%#016llx CPU%d=%#016llx\n",
+		     regp->name, boot, cpu, val);
 	return 1;
 }
 
@@ -653,6 +653,13 @@ void update_cpu_features(int cpu,
 	if (id_aa64pfr0_32bit_el0(read_sanitised_ftr_reg(SYS_ID_AA64PFR0_EL1)) &&
 		id_aa64pfr0_32bit_el0(info->reg_id_aa64pfr0)) {
 
+		/* AArch32 SMC is irrelevant without AArch32 EL1 support. */
+		if (cpuid_feature_extract_unsigned_field(
+			read_sanitised_ftr_reg(SYS_ID_AA64PFR0_EL1),
+			ID_AA64PFR0_EL1_SHIFT) == ID_AA64PFR0_EL1_64BIT_ONLY)
+			get_arm64_ftr_reg(SYS_ID_ISAR4_EL1)->strict_mask &=
+				~(0xfULL << ID_ISAR4_SMC_SHIFT);
+
 		taint |= check_update_ftr_reg(SYS_ID_DFR0_EL1, cpu,
 					info->reg_id_dfr0, boot->reg_id_dfr0);
 		taint |= check_update_ftr_reg(SYS_ID_ISAR0_EL1, cpu,
@@ -697,10 +704,8 @@ void update_cpu_features(int cpu,
 	 * Mismatched CPU features are a recipe for disaster. Don't even
 	 * pretend to support them.
 	 */
-	if (taint) {
-		pr_warn_once("Unsupported CPU feature variation detected.\n");
+	if (taint)
 		add_taint(TAINT_CPU_OUT_OF_SPEC, LOCKDEP_STILL_OK);
-	}
 }
 
 u64 read_sanitised_ftr_reg(u32 id)
