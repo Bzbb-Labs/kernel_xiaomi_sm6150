@@ -26,7 +26,7 @@
 
 #define ow_info	pr_info
 #define ow_dbg	pr_debug
-#define ow_err	pr_debug
+#define ow_err	pr_err
 #define ow_log	pr_err
 
 #define DRV_STRENGTH_16MA		(0x7 << 6)
@@ -459,7 +459,7 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 	struct onewire_gpio_data *onewire_data;
 	struct kobject *p;
 
-	ow_log("onewire probe entry");
+	ow_dbg("onewire probe entry");
 
 	if (!pdev->dev.of_node || !of_device_is_available(pdev->dev.of_node))
 		return -ENODEV;
@@ -535,8 +535,10 @@ static int onewire_gpio_probe(struct platform_device *pdev)
 #ifdef CONFIG_K9A_CHARGE
 	usleep_range(2000, 2500);
 #endif
-	ow_log("onewire_gpio_level_addr is %x; onewire_gpio_cfg_addr is %x", (uint32_t)(onewire_data->onewire_gpio_level_addr), (uint32_t)(onewire_data->onewire_gpio_cfg_addr));
-	ow_log("onewire_data->gpio_cfg66_reg is %p; onewire_data->gpio_in_out_reg is %p",
+	ow_dbg("onewire_gpio_level_addr is %x; onewire_gpio_cfg_addr is %x",
+	       onewire_data->onewire_gpio_level_addr,
+	       onewire_data->onewire_gpio_cfg_addr);
+	ow_dbg("onewire_data->gpio_cfg66_reg is %p; onewire_data->gpio_in_out_reg is %p",
         onewire_data->gpio_cfg66_reg,
         onewire_data->gpio_in_out_reg);
 
@@ -640,7 +642,7 @@ static int __init onewire_gpio_init(void)
 	int retval;
 	onewire_gpio_detected = false;
 
-	ow_log("onewire gpio init entry.");
+	ow_dbg("onewire gpio init entry.");
 
 	onewire_class = class_create(THIS_MODULE, "onewire");
 	if (IS_ERR(onewire_class)) {

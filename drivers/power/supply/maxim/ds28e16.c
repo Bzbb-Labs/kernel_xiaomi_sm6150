@@ -1486,7 +1486,7 @@ static int verify_psy_register(struct ds28e16_data *ds)
 		return PTR_ERR(ds->verify_psy);
 	}
 
-	ds_log("%s power supply register successfully\n", ds->verify_psy_d.name);
+	ds_info("%s power supply register successfully\n", ds->verify_psy_d.name);
 	return 0;
 }
 
@@ -1992,7 +1992,6 @@ static int ds28e16_probe(struct platform_device *pdev)
 	union power_supply_propval b_val = {0,};
 #endif
 
-	ds_log("%s entry.", __func__);
 	ds_dbg("platform_device is %s", pdev->name);
 	if (strcmp(pdev->name, "soc:maxim_ds28e16") != 0)
 		return -ENODEV;
@@ -2125,8 +2124,6 @@ static struct platform_driver ds28e16_driver = {
 
 static int __init ds28e16_init(void)
 {
-	ds_log("%s entry.", __func__);
-
 	return platform_driver_register(&ds28e16_driver);
 }
 
