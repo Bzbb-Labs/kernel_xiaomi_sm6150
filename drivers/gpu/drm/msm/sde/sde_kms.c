@@ -3431,9 +3431,12 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 	if (rc)
 		SDE_ERROR("dbg base register vbif_rt failed: %d\n", rc);
 
-	sde_kms->vbif[VBIF_NRT] = msm_ioremap(platformdev, "vbif_nrt_phys",
+	sde_kms->vbif[VBIF_NRT] = NULL;
+	if (platform_get_resource_byname(platformdev, IORESOURCE_MEM,
+			"vbif_nrt_phys"))
+		sde_kms->vbif[VBIF_NRT] = msm_ioremap(platformdev, "vbif_nrt_phys",
 								"vbif_nrt_phys");
-	if (IS_ERR(sde_kms->vbif[VBIF_NRT])) {
+	if (IS_ERR_OR_NULL(sde_kms->vbif[VBIF_NRT])) {
 		sde_kms->vbif[VBIF_NRT] = NULL;
 		SDE_DEBUG("VBIF NRT is not defined");
 	} else {
@@ -3463,9 +3466,12 @@ static int sde_kms_hw_init(struct msm_kms *kms)
 					rc);
 	}
 
-	sde_kms->sid = msm_ioremap(platformdev, "sid_phys",
+	sde_kms->sid = NULL;
+	if (platform_get_resource_byname(platformdev, IORESOURCE_MEM,
+			"sid_phys"))
+		sde_kms->sid = msm_ioremap(platformdev, "sid_phys",
 							"sid_phys");
-	if (IS_ERR(sde_kms->sid)) {
+	if (IS_ERR_OR_NULL(sde_kms->sid)) {
 		sde_kms->sid = NULL;
 		SDE_DEBUG("SID_PHYS is not defined\n");
 	} else {
